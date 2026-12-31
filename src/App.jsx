@@ -37,7 +37,15 @@ import {
   LogOut,
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+  onAuthStateChanged,
+} from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, onSnapshot, updateDoc } from 'firebase/firestore';
 
 // ========================================================================
@@ -1225,6 +1233,16 @@ export default function BeybladeXLeagueManager() {
   // Escuchar sesión de Google y rol en Firebase Firestore
   useEffect(() => {
     if (!auth || !db) return undefined;
+    // Capturar resultado si el usuario regresó de signInWithRedirect
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) showToast('Sesión iniciada con Google');
+      })
+      .catch((err) => {
+        const code = err?.code || 'error-desconocido';
+        showToast(`Error Google Login: ${code}`);
+      });
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user || null);
       if (!user) {
@@ -1267,10 +1285,19 @@ export default function BeybladeXLeagueManager() {
     }
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-      showToast('Sesión iniciada con Google');
-    } catch {
-      showToast('No se pudo iniciar sesión con Google');
+      provider.setCustomParameters({ prompt: 'select_account' });
+      // Usar redirect para evitar que Chrome/Opera/Brave cierren el popup en blanco
+      await signInWithRedirect(auth, provider);
+    } catch (err) {
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        await signInWithPopup(auth, provider);
+        showToast('Sesión iniciada con Google');
+      } catch (popupErr) {
+        const code = popupErr?.code || err?.code || 'error-desconocido';
+        showToast(`No se pudo iniciar con Google (${code})`);
+      }
     }
   };
 
