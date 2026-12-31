@@ -1287,13 +1287,12 @@ export default function BeybladeXLeagueManager() {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       // Usar redirect para evitar que Chrome/Opera/Brave cierren el popup en blanco
-      await signInWithRedirect(auth, provider);
+      await signInWithPopup(auth, provider);showToast('Sesión iniciada con Google');
     } catch (err) {
       try {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
-        await signInWithPopup(auth, provider);
-        showToast('Sesión iniciada con Google');
+        await signInWithRedirect(auth, provider);
       } catch (popupErr) {
         const code = popupErr?.code || err?.code || 'error-desconocido';
         showToast(`No se pudo iniciar con Google (${code})`);
