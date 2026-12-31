@@ -200,6 +200,29 @@ const DEFAULT_DECK = () => [
   { blade: 'Phoenix Wing', ratchet: '3-60', bit: 'Rush' },
 ];
 
+// Comprime imágenes antes de subirlas a Firestore para evitar el límite de 1MB
+function compressImageToDataUrl(file, maxWidth = 900, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 // ========================================================================
 // 20 BLADERS OFICIALES DEMO (12/10/2026)
 // ========================================================================
@@ -1033,6 +1056,7 @@ export default function BeybladeXLeagueManager() {
   const newPhotoInputRef = useRef(null);
   const dashboardHeroInputRef = useRef(null);
   const banPhotoInputRef = useRef(null);
+  const isRemoteSyncRef = useRef(false);
 
   const [themeId, setThemeId] = useState('red');
   const [leagueLogo, setLeagueLogo] = useState('');
@@ -1214,23 +1238,86 @@ export default function BeybladeXLeagueManager() {
     }
   }, [themeId, leagueLogo, dashboardHeroImage, championName, players, tournaments, history, calendarEvents, roleDirectory]);
 
+  // ========================================================================
+  // SINCRONIZACIÓN EN VIVO CON FIRESTORE (TODOS VEN LO MISMO)
+  // ========================================================================
   useEffect(() => {
-    if (players.length > 0 && raffleSelectedIds.length === 0) {
-      setRaffleSelectedIds(players.map((p) => p.id));
-    }
-    if (players.length > 0 && tournamentSelectedIds.length === 0) {
-      setTournamentSelectedIds(players.map((p) => p.id));
-    }
-    if (!h2hP1 && players[0]) setH2hP1(players[0].id);
-    if (!h2hP2 && players[1]) setH2hP2(players[1].id);
-  }, [players]);
+    if (!db) return undefined;
+    const stateRef = doc(db, 'league_state', 'main');
+    const unsubState = onSnapshot(
+      stateRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        isRemoteSyncRef.current = true;
+        if (Array.isArray(data.players)) setPlayers(data.players);
+        if (Array.isArray(data.tournaments)) setTournaments(data.tournaments);
+        if (Array.isArray(data.history)) setHistory(data.history);
+        if (typeof data.championName === 'string') setChampionName(data.championName);
+        if (data.calendarEvents && typeof data.calendarEvents === 'object') {
+          setCalendarEvents(data.calendarEvents);
+        }
+        if (data.roleDirectory && typeof data.roleDirectory === 'object') {
+          setRoleDirectory(data.roleDirectory);
+        }
+        if (Array.isArray(data.banVoteOptions) && data.banVoteOptions.length === 3) {
+          setBanVoteOptions(data.banVoteOptions);
+          setBanDraftNames(data.banVoteOptions.map((o) => o.name || ''));
+        }
+        setTimeout(() => {
+          isRemoteSyncRef.current = false;
+        }, 120);
+      },
+      () => {}
+    );
 
-  const showToast = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2600);
-  };
+    const champRef = doc(db, 'league_media', 'champion_photo');
+    const unsubChamp = onSnapshot(
+      champRef,
+      (snap) => {
+        if (snap.exists() && snap.data()?.dataUrl) setDashboardHeroImage(snap.data().dataUrl);
+      },
+      () => {}
+    );
 
-  // Escuchar sesión de Google y rol en Firebase Firestore
+    const banRef = doc(db, 'league_media', 'banned_photo');
+    const unsubBan = onSnapshot(
+      banRef,
+      (snap) => {
+        if (snap.exists() && snap.data()?.dataUrl) setBanPhotoUrl(snap.data().dataUrl);
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubState();
+      unsubChamp();
+      unsubBan();
+    };
+  }, [currentUser]);
+
+  // Guardar automáticamente en Firestore cuando cambia el estado local
+  useEffect(() => {
+    if (!db || !currentUser || isRemoteSyncRef.current) return undefined;
+    const timer = setTimeout(() => {
+      setDoc(
+        doc(db, 'league_state', 'main'),
+        {
+          players,
+          tournaments,
+          history,
+          championName,
+          calendarEvents,
+          roleDirectory,
+          banVoteOptions,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [players, tournaments, history, championName, calendarEvents, roleDirectory, banVoteOptions, currentUser]);
+
   useEffect(() => {
     if (!auth || !db) return undefined;
     // Capturar resultado si el usuario regresó de signInWithRedirect
@@ -1249,54 +1336,55 @@ export default function BeybladeXLeagueManager() {
         setUserRole('blader');
         return;
       }
-      try {
-        const userRef = doc(db, 'users', user.uid);
-        const snap = await getDoc(userRef);
-        const emailKey = (user.email || '').toLowerCase();
-        const isInitialAdmin = INITIAL_ADMIN_EMAILS.includes(emailKey);
-        const localAssignedRole = emailKey ? roleDirectory[emailKey] : null;
-        if (!snap.exists()) {
-          const initialRole = isInitialAdmin ? 'admin' : localAssignedRole || 'blader';
-          await setDoc(userRef, {
-            uid: user.uid,
-            email: user.email || '',
-            displayName: user.displayName || 'Blader',
-            photoURL: user.photoURL || '',
-            role: initialRole,
-            createdAt: new Date().toISOString(),
-          });
-          setUserRole(initialRole);
-        } else {
-          const data = snap.data();
-          const role = isInitialAdmin ? 'admin' : data.role || localAssignedRole || 'blader';
-          setUserRole(role);
-        }
-      } catch {
-        setUserRole('blader');
-      }
-    });
-    return () => unsubscribe();
-  }, [roleDirectory]);
-
-  const handleGoogleSignIn = async () => {
-    if (!auth) {
-      showToast('Firebase no está disponible en este entorno');
-      return;
-    }
+  const handleUploadDashboardHero = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      // Usar redirect para evitar que Chrome/Opera/Brave cierren el popup en blanco
-      await signInWithPopup(auth, provider);showToast('Sesión iniciada con Google');
-    } catch (err) {
+      const dataUrl = await compressImageToDataUrl(file, 900, 0.72);
+      setDraftChampionImage(dataUrl);
+    } catch {
+      showToast('No se pudo procesar la foto');
+    }
+  };
+
+  const handleSaveChampion = async (e) => {
+    e.preventDefault();
+    const cleanName = draftChampionName.trim();
+    setDashboardHeroImage(draftChampionImage);
+    setChampionName(cleanName);
+    setChampionModalOpen(false);
+    if (db && currentUser) {
       try {
-        const provider = new GoogleAuthProvider();
-        provider.setCustomParameters({ prompt: 'select_account' });
-        await signInWithRedirect(auth, provider);
-      } catch (popupErr) {
-        const code = popupErr?.code || err?.code || 'error-desconocido';
-        showToast(`No se pudo iniciar con Google (${code})`);
+        if (draftChampionImage) {
+          await setDoc(doc(db, 'league_media', 'champion_photo'), {
+            dataUrl: draftChampionImage,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        await setDoc(
+          doc(db, 'league_state', 'main'),
+          { championName: cleanName, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+        showToast('¡Campeón guardado para todos en vivo!');
+        return;
+      } catch {
+        showToast('Se guardó local, falló la nube');
+        return;
       }
+    }
+    showToast('¡Campeón actualizado en el Dashboard!');
+  };
+
+  const handleUploadBladerAvatar = async (e, bladerId) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 360, 0.72);
+      setPlayers((prev) => prev.map((p) => (p.id === bladerId ? { ...p, avatarUrl: dataUrl } : p)));
+      showToast('Foto de perfil actualizada');
+    } catch {
+      showToast('No se pudo subir la foto');
     }
   };
 
@@ -4106,15 +4194,40 @@ export default function BeybladeXLeagueManager() {
         type="file"
         accept="image/*"
         className="hidden"
-        onChange={(e) => {
+        onChange={async (e) => {
           const f = e.target.files?.[0];
           if (!f) return;
-          const r = new FileReader();
-          r.onload = () => {
-            setBanPhotoUrl(String(r.result || ''));
-            showToast('Foto de los 3 Beyblades baneados actualizada');
-          };
-          r.readAsDataURL(f);
+          try {
+            const dataUrl = await compressImageToDataUrl(f, 900, 0.72);
+            setBanPhotoUrl(dataUrl);
+            if (db && currentUser) {
+              await setDoc(doc(db, 'league_media', 'banned_photo'), {
+                dataUrl,
+                updatedAt: new Date().toISOString(),
+              });
+              showToast('Foto de baneos actualizada para todos en vivo');
+            } else {
+              showToast('Foto de los 3 Beyblades baneados actualizada');
+            }
+          } catch {
+            showToast('No se pudo subir la foto de baneos');
+          }
+        }}
+      />
+      <input
+        ref={newPhotoInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            const dataUrl = await compressImageToDataUrl(f, 360, 0.72);
+            setNewBladerPhoto(dataUrl);
+          } catch {
+            showToast('No se pudo procesar la foto');
+          }
         }}
       />
       <input
