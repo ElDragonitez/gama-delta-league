@@ -1336,6 +1336,34 @@ export default function BeybladeXLeagueManager() {
         setUserRole('blader');
         return;
       }
+            try {
+        const userRef = doc(db, 'users', user.uid);
+        const snap = await getDoc(userRef);
+        const emailKey = (user.email || '').toLowerCase();
+        const isInitialAdmin = INITIAL_ADMIN_EMAILS.includes(emailKey);
+        const localAssignedRole = emailKey ? roleDirectory[emailKey] : null;
+        if (!snap.exists()) {
+          const initialRole = isInitialAdmin ? 'admin' : localAssignedRole || 'blader';
+          await setDoc(userRef, {
+            uid: user.uid,
+            email: user.email || '',
+            displayName: user.displayName || 'Blader',
+            photoURL: user.photoURL || '',
+            role: initialRole,
+            createdAt: new Date().toISOString(),
+          });
+          setUserRole(initialRole);
+        } else {
+          const data = snap.data();
+          setUserRole(isInitialAdmin ? 'admin' : data.role || localAssignedRole || 'blader');
+        }
+      } catch {
+        setUserRole('blader');
+      }
+    });
+    return () => unsubscribe();
+  }, [roleDirectory]);
+
   const handleUploadDashboardHero = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
