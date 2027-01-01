@@ -4202,19 +4202,7 @@ export default function BeybladeXLeagueManager() {
           }
         }}
       />
-      <input
-        ref={newPhotoInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (!f) return;
-          const r = new FileReader();
-          r.onload = () => setNewBladerPhoto(String(r.result || ''));
-          r.readAsDataURL(f);
-        }}
-      />
+      
 
       {toast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-2xl bg-[#0b0d12] border border-white/15 text-xs font-black text-white shadow-2xl max-w-[90vw] text-center">
