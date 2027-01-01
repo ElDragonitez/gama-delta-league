@@ -1057,6 +1057,7 @@ export default function BeybladeXLeagueManager() {
   const dashboardHeroInputRef = useRef(null);
   const banPhotoInputRef = useRef(null);
   const isRemoteSyncRef = useRef(false);
+  const hasLoadedFromCloudRef = useRef(false);
 
   const [themeId, setThemeId] = useState('red');
   const [leagueLogo, setLeagueLogo] = useState('');
@@ -1247,6 +1248,7 @@ export default function BeybladeXLeagueManager() {
     const unsubState = onSnapshot(
       stateRef,
       (snap) => {
+        hasLoadedFromCloudRef.current = true;
         if (!snap.exists()) return;
         const data = snap.data();
         isRemoteSyncRef.current = true;
@@ -1298,22 +1300,23 @@ export default function BeybladeXLeagueManager() {
 
   // Guardar automáticamente en Firestore cuando cambia el estado local
   useEffect(() => {
-    if (!db || !currentUser || isRemoteSyncRef.current) return undefined;
+    if (!db || !currentUser || !hasLoadedFromCloudRef.current || isRemoteSyncRef.current) return undefined;
+    if (players.length === 0 && tournaments.length === 0 && history.length === 0) return undefined;
     const timer = setTimeout(() => {
-      setDoc(
-        doc(db, 'league_state', 'main'),
-        {
-          players,
-          tournaments,
-          history,
-          championName,
-          calendarEvents,
-          roleDirectory,
-          banVoteOptions,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      ).catch(() => {});
+      // Blindaje: nunca sobrescribir players: [] vacío encima de los jugadores reales en Firestore
+      const payload = {
+        tournaments,
+        history,
+        championName,
+        calendarEvents,
+        roleDirectory,
+        banVoteOptions,
+        updatedAt: new Date().toISOString(),
+      };
+      if (players.length > 0) {
+        payload.players = players;
+      }
+      setDoc(doc(db, 'league_state', 'main'), payload, { merge: true }).catch(() => {});
     }, 350);
     return () => clearTimeout(timer);
   }, [players, tournaments, history, championName, calendarEvents, roleDirectory, banVoteOptions, currentUser]);
@@ -5076,39 +5079,120 @@ export default function BeybladeXLeagueManager() {
                     Deck de Torneo (3 Beyblade X)
                   </h3>
                 </div>
+                {(() => {
+                  // Calcular win rate de cada combo del Deck usando beyStats del jugador (o global de la liga como respaldo)
+                  const normalizeCombo = (blade, ratchet, bit) =>
+                    `${blade || ''} ${ratchet || ''} ${bit || ''}`.trim().toLowerCase().replace(/\s+/g, ' ');
+
+                  const deckSlots = activeBlader.deck || DEFAULT_DECK();
+                  const personalStats = Object.values(activeBlader.beyStats || {});
+                  const globalStats = players.flatMap((p) => Object.values(p.beyStats || {}));
+
+                  const slotBreakdowns = deckSlots.map((slot) => {
+                    const key = normalizeCombo(slot.blade, slot.ratchet, slot.bit);
+                    const personalMatches = personalStats.filter(
+                      (st) => (st.beyLabel || '').trim().toLowerCase().replace(/\s+/g, ' ') === key
+                    );
+                    const usedGlobal = personalMatches.length === 0;
+                    const pool = usedGlobal
+                      ? globalStats.filter(
+                          (st) => (st.beyLabel || '').trim().toLowerCase().replace(/\s+/g, ' ') === key
+                        )
+                      : personalMatches;
+
+                    const wins = pool.reduce((acc, st) => acc + (st.wins || 0), 0);
+                    const losses = pool.reduce((acc, st) => acc + (st.losses || 0), 0);
+                    const total = wins + losses;
+                    const winRate = total > 0 ? Math.round((wins / total) * 100) : null;
+                    return { slot, wins, losses, total, winRate, usedGlobal };
+                  });
+
+                  const withData = slotBreakdowns.filter((s) => s.winRate !== null);
+                  const deckWinProb =
+                    withData.length > 0
+                      ? Math.round(withData.reduce((acc, s) => acc + s.winRate, 0) / withData.length)
+                      : null;
+
+                  const probColor =
+                    deckWinProb === null
+                      ? '#71717a'
+                      : deckWinProb >= 65
+                      ? '#22C55E'
+                      : deckWinProb >= 45
+                      ? '#F59E0B'
+                      : '#EF4444';
+
+                  return (
+                    <div className="rounded-2xl bg-[#07080b] border border-white/10 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
+                            Probabilidad de Victoria con este Deck
+                          </p>
+                          <p className="text-[10px] text-zinc-500">
+                            {withData.length === 0
+                              ? 'Juega más partidas en Modo Juez para calcular con datos reales.'
+                              : `Basado en ${withData.length}/3 Beyblades con historial en el ranking.`}
+                          </p>
+                        </div>
+                        <span className="text-xl font-black shrink-0" style={{ color: probColor }}>
+                          {deckWinProb !== null ? `${deckWinProb}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-zinc-900 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: `${deckWinProb ?? 0}%`, backgroundColor: probColor }}
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                        {slotBreakdowns.map((s, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-lg bg-[#0b0d12] border border-white/[0.06] px-2 py-1.5 text-center"
+                          >
+                            <p className="text-[9px] font-black text-zinc-500 uppercase">#{idx + 1}</p>
+                            <p className="text-xs font-black text-white">
+                              {s.winRate !== null ? `${s.winRate}%` : 'Sin datos'}
+                            </p>
+                            {s.total > 0 && (
+                              <p className="text-[9px] text-zinc-500">
+                                {s.wins}V-{s.losses}D{s.usedGlobal ? ' · Liga' : ''}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="space-y-3">
                   {(activeBlader.deck || DEFAULT_DECK()).map((slot, idx) => (
                     <div key={idx} className="rounded-2xl bg-[#07080b] border border-white/[0.06] p-3.5 space-y-2">
                       <p className="text-[10px] font-black uppercase text-zinc-400">COMBO #{idx + 1}</p>
                       <BeybladePartPreview bladeName={slot.blade} ratchetName={slot.ratchet} bitName={slot.bit} />
                       <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                        <select
+                        <input
+                          type="text"
                           value={slot.blade}
                           onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'blade', e.target.value)}
-                          className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white"
-                        >
-                          {BLADE_OPTIONS.map((o) => (
-                            <option key={o.name} value={o.name}>{o.name}</option>
-                          ))}
-                        </select>
-                        <select
+                          placeholder="Blade"
+                          className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white placeholder:text-zinc-500"
+                        />
+                        <input
+                          type="text"
                           value={slot.ratchet}
                           onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'ratchet', e.target.value)}
-                          className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white"
-                        >
-                          {RATCHET_OPTIONS.map((r) => (
-                            <option key={r} value={r}>{r}</option>
-                          ))}
-                        </select>
-                        <select
+                          placeholder="Ratchet"
+                          className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white placeholder:text-zinc-500"
+                        />
+                        <input
+                          type="text"
                           value={slot.bit}
                           onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'bit', e.target.value)}
-                          className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white"
-                        >
-                          {BIT_OPTIONS.map((o) => (
-                            <option key={o.name} value={o.name}>{o.name}</option>
-                          ))}
-                        </select>
+                          placeholder="Bit"
+                          className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white placeholder:text-zinc-500"
+                        />
                       </div>
                     </div>
                   ))}
@@ -6341,33 +6425,89 @@ export default function BeybladeXLeagueManager() {
                 Asignar Rango
               </button>
             </form>
-            <div className="space-y-2 max-h-48 overflow-y-auto pt-1">
-              {Object.keys(roleDirectory).length === 0 ? (
-                <p className="text-[11px] text-zinc-500 text-center py-3">
-                  Aún no has asignado correos con rango Juez.
-                </p>
-              ) : (
-                Object.entries(roleDirectory).map(([email, role]) => (
-                  <div
-                    key={email}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-[#07080b] border border-white/10 px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{email}</p>
-                      <span className={`text-[10px] font-black uppercase ${theme.accentText}`}>
-                        {role}
+
+            {/* LISTA PERMANENTE DE JUECES ACTIVOS */}
+            <div className="space-y-2 pt-2 border-t border-white/[0.08]">
+              {(() => {
+                const judgesList = Object.entries(roleDirectory).filter(
+                  ([, role]) => String(role).toLowerCase() === 'juez'
+                );
+                return (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-[11px] font-black uppercase tracking-wider text-white">
+                        Jueces Activos
+                      </h4>
+                      <span className={`px-2 py-0.5 rounded-md border text-[10px] font-black ${theme.badgeBg}`}>
+                        {judgesList.length}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveUserRole(email)}
-                      className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400"
-                      title="Quitar rango"
+                    <div className="space-y-2 max-h-40 overflow-y-auto">
+                      {judgesList.length === 0 ? (
+                        <p className="text-[11px] text-zinc-500 text-center py-2.5 rounded-xl bg-[#07080b] border border-white/5">
+                          Aún no hay jueces agregados.
+                        </p>
+                      ) : (
+                        judgesList.map(([email]) => (
+                          <div
+                            key={email}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-[#07080b] border border-emerald-500/30 px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-white truncate">{email}</p>
+                              <span className="text-[10px] font-black uppercase text-emerald-400">
+                                JUEZ OFICIAL
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveUserRole(email)}
+                              className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400"
+                              title="Quitar rango de juez"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+
+            <div className="space-y-2 max-h-36 overflow-y-auto pt-2 border-t border-white/[0.08]">
+              <h4 className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
+                Otros Rangos Asignados
+              </h4>
+              {Object.entries(roleDirectory).filter(([, role]) => String(role).toLowerCase() !== 'juez').length === 0 ? (
+                <p className="text-[11px] text-zinc-500 text-center py-2">
+                  Sin otros correos asignados.
+                </p>
+              ) : (
+                Object.entries(roleDirectory)
+                  .filter(([, role]) => String(role).toLowerCase() !== 'juez')
+                  .map(([email, role]) => (
+                    <div
+                      key={email}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#07080b] border border-white/10 px-3 py-2"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{email}</p>
+                        <span className={`text-[10px] font-black uppercase ${theme.accentText}`}>
+                          {role}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveUserRole(email)}
+                        className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400"
+                        title="Quitar rango"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
               )}
             </div>
           </div>
