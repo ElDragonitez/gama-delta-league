@@ -1487,35 +1487,7 @@ export default function BeybladeXLeagueManager() {
     setChampionModalOpen(true);
   };
 
-  const handleUploadDashboardHero = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setDraftChampionImage(String(reader.result || ''));
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleSaveChampion = (e) => {
-    e.preventDefault();
-    setDashboardHeroImage(draftChampionImage);
-    setChampionName(draftChampionName.trim());
-    setChampionModalOpen(false);
-    showToast('¡Campeón actualizado en el Dashboard!');
-  };
-
-  const handleUploadBladerAvatar = (e, bladerId) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      setPlayers((prev) => prev.map((p) => (p.id === bladerId ? { ...p, avatarUrl: dataUrl } : p)));
-      showToast('Foto de perfil actualizada');
-    };
-    reader.readAsDataURL(file);
-  };
+  
 
   const handleRegisterBlader = (e) => {
     e.preventDefault();
