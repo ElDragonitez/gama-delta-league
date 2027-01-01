@@ -1336,7 +1336,7 @@ export default function BeybladeXLeagueManager() {
         setUserRole('blader');
         return;
       }
-            try {
+      try {
         const userRef = doc(db, 'users', user.uid);
         const snap = await getDoc(userRef);
         const emailKey = (user.email || '').toLowerCase();
@@ -1363,6 +1363,43 @@ export default function BeybladeXLeagueManager() {
     });
     return () => unsubscribe();
   }, [roleDirectory]);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2600);
+  };
+
+  const getRaffleAudio = () => {
+    if (!raffleAudioRef.current) {
+      raffleAudioRef.current = createRaffleAudioEngine();
+    }
+    return raffleAudioRef.current;
+  };
+
+  useEffect(() => {
+    raffleMutedRef.current = raffleMuted;
+  }, [raffleMuted]);
+
+  const handleGoogleSignIn = async () => {
+    if (!auth) {
+      showToast('Firebase no está disponible en este entorno');
+      return;
+    }
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
+      showToast('Sesión iniciada con Google');
+    } catch (err) {
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        await signInWithRedirect(auth, provider);
+      } catch (popupErr) {
+        showToast(`No se pudo iniciar con Google (${popupErr?.code || err?.code || 'error'})`);
+      }
+    }
+  };
 
   const handleUploadDashboardHero = async (e) => {
     const file = e.target.files?.[0];
@@ -1514,8 +1551,6 @@ export default function BeybladeXLeagueManager() {
     setDraftChampionImage(dashboardHeroImage || '');
     setChampionModalOpen(true);
   };
-
-  
 
   const handleRegisterBlader = (e) => {
     e.preventDefault();
@@ -4230,7 +4265,6 @@ export default function BeybladeXLeagueManager() {
           }
         }}
       />
-      
 
       {toast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-2xl bg-[#0b0d12] border border-white/15 text-xs font-black text-white shadow-2xl max-w-[90vw] text-center">
