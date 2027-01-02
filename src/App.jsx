@@ -2007,13 +2007,15 @@ export default function BeybladeXLeagueManager() {
         name: p.name,
         x: center + Math.cos(angle) * dist,
         y: center + Math.sin(angle) * dist,
-        vx: Math.cos(velAngle) * 4.2,
-        vy: Math.sin(velAngle) * 4.2,
+        vx: Math.cos(velAngle) * 14.0,
+        vy: Math.sin(velAngle) * 14.0,
         r: count > 14 ? 14 : 17,
         spinAngle: Math.random() * Math.PI * 2,
         color: palette[i % palette.length],
         hp: 1000,
         maxHp: 1000,
+        turbo: 40 + Math.random() * 40,
+        attacking: false,
         alive: true,
       };
     });
@@ -2033,15 +2035,64 @@ export default function BeybladeXLeagueManager() {
         sim.elapsed += dt;
         const alive = sim.tops.filter((t) => t.alive);
         alive.forEach((a) => {
+          // Recarga continua de la barrita de turbo / aceleración
+          a.turbo = Math.min(100, (a.turbo ?? 0) + 18 * dt);
+
+          // Buscar al rival más cercano para atacar
+          let target = null;
+          let bestDist = Infinity;
+          alive.forEach((other) => {
+            if (other.id === a.id || !other.alive) return;
+            const d = Math.hypot(other.x - a.x, other.y - a.y);
+            if (d < bestDist) {
+              bestDist = d;
+              target = other;
+            }
+          });
+
+          // Solo puede activar la aceleración/ataque cuando tiene mínimo 10%
+          if (a.attacking) {
+            a.turbo -= 42 * dt;
+            if (a.turbo <= 0) {
+              a.turbo = 0;
+              a.attacking = false;
+            }
+          } else if (a.turbo >= 10 && target && Math.random() < dt * 2.2) {
+            a.attacking = true;
+            const dxT = target.x - a.x;
+            const dyT = target.y - a.y;
+            const dT = Math.hypot(dxT, dyT) || 1;
+            a.vx += (dxT / dT) * 9.5;
+            a.vy += (dyT / dT) * 9.5;
+          }
+
+          // Impulso hacia el rival si está atacando
+          if (target) {
+            const dxT = target.x - a.x;
+            const dyT = target.y - a.y;
+            const dT = Math.hypot(dxT, dyT) || 1;
+            const seekForce = a.attacking ? 1.4 : 0.45;
+            a.vx += (dxT / dT) * seekForce;
+            a.vy += (dyT / dT) * seekForce;
+          }
+
+          // Limitar velocidad máxima (5x más rápidos)
+          const maxSpd = a.attacking ? 22 : 16;
+          const spd = Math.hypot(a.vx, a.vy) || 1;
+          if (spd > maxSpd) {
+            a.vx = (a.vx / spd) * maxSpd;
+            a.vy = (a.vy / spd) * maxSpd;
+          }
+
           a.x += a.vx;
           a.y += a.vy;
-          a.spinAngle += 0.45;
+          a.spinAngle += a.attacking ? 1.8 : 1.1;
           a.hp -= 18 * dt;
           const dxC = center - a.x;
           const dyC = center - a.y;
           const distC = Math.hypot(dxC, dyC) || 1;
-          a.vx += (dxC / distC) * 0.08;
-          a.vy += (dyC / distC) * 0.08;
+          a.vx += (dxC / distC) * 0.25;
+          a.vy += (dyC / distC) * 0.25;
           if (distC > stadiumR - a.r) {
             const nx = (a.x - center) / distC;
             const ny = (a.y - center) / distC;
@@ -2049,8 +2100,8 @@ export default function BeybladeXLeagueManager() {
             a.y = center + ny * (stadiumR - a.r);
             const dot = a.vx * nx + a.vy * ny;
             if (dot > 0) {
-              a.vx -= 1.8 * dot * nx;
-              a.vy -= 1.8 * dot * ny;
+              a.vx -= 1.85 * dot * nx;
+              a.vy -= 1.85 * dot * ny;
             }
           }
           if (a.hp <= 0) {
@@ -2077,19 +2128,27 @@ export default function BeybladeXLeagueManager() {
               a.y -= ny * overlap;
               b.x += nx * overlap;
               b.y += ny * overlap;
-              a.vx -= nx * 3.5;
-              a.vy -= ny * 3.5;
-              b.vx += nx * 3.5;
-              b.vy += ny * 3.5;
-              a.hp -= 55;
-              b.hp -= 55;
-              sim.shake = 6;
-              sim.shockwaves.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: 8, maxR: 48, alpha: 0.9, color: a.color });
-              for (let s = 0; s < 6; s++) {
+              const knockA = b.attacking ? 12 : 7.5;
+              const knockB = a.attacking ? 12 : 7.5;
+              a.vx -= nx * knockA;
+              a.vy -= ny * knockA;
+              b.vx += nx * knockB;
+              b.vy += ny * knockB;
+              // Ataque directo: el que va en turbo hace mucho más daño
+              const dmgToB = a.attacking ? 115 : 60;
+              const dmgToA = b.attacking ? 115 : 60;
+              a.hp -= dmgToA;
+              b.hp -= dmgToB;
+              // Recargar un poco de turbo al golpear
+              a.turbo = Math.min(100, (a.turbo ?? 0) + 8);
+              b.turbo = Math.min(100, (b.turbo ?? 0) + 8);
+              sim.shake = a.attacking || b.attacking ? 10 : 6;
+              sim.shockwaves.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: 8, maxR: 54, alpha: 0.9, color: a.attacking ? '#FFE600' : a.color });
+              for (let s = 0; s < 8; s++) {
                 const ang = Math.random() * Math.PI * 2;
-                sim.sparks.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: Math.cos(ang) * (2 + Math.random() * 4), vy: Math.sin(ang) * (2 + Math.random() * 4), life: 1, color: '#FFE600' });
+                sim.sparks.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: Math.cos(ang) * (3 + Math.random() * 5), vy: Math.sin(ang) * (3 + Math.random() * 5), life: 1, color: '#FFE600' });
               }
-              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.75, true);
+              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.85, true);
               if (b.hp <= 0) { b.alive = false; setRaffleLastElim(`${a.name} sacó a ${b.name}`); }
               if (a.hp <= 0) { a.alive = false; setRaffleLastElim(`${b.name} sacó a ${a.name}`); }
             }
@@ -2150,6 +2209,15 @@ export default function BeybladeXLeagueManager() {
       remaining.forEach((t) => {
         ctx.save();
         ctx.translate(t.x, t.y);
+        if (t.attacking) {
+          ctx.strokeStyle = '#FFE600';
+          ctx.lineWidth = 3;
+          ctx.globalAlpha = 0.7;
+          ctx.beginPath();
+          ctx.arc(0, 0, t.r + 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         ctx.rotate(t.spinAngle);
         ctx.fillStyle = '#090b0f';
         ctx.strokeStyle = t.color;
@@ -2171,6 +2239,16 @@ export default function BeybladeXLeagueManager() {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText(t.name, t.x, t.y - t.r - 6);
+        // Barrita de turbo / aceleración (mínimo 10% para activar)
+        const barW = 28;
+        const barH = 3.5;
+        const bx = t.x - barW / 2;
+        const by = t.y + t.r + 4;
+        const pct = Math.max(0, Math.min(1, (t.turbo ?? 0) / 100));
+        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+        ctx.fillRect(bx, by, barW, barH);
+        ctx.fillStyle = t.attacking ? '#FFE600' : (t.turbo ?? 0) >= 10 ? '#00F5FF' : '#52525b';
+        ctx.fillRect(bx, by, barW * pct, barH);
       });
 
       if (remaining.length <= 1) {
