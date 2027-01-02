@@ -1820,6 +1820,25 @@ export default function BeybladeXLeagueManager() {
       if (!sim.paused) {
         sim.elapsed += dt;
         const alive = sim.racers.filter((r) => r.alive);
+        if (Math.random() < dt * 2.2) {
+          sim.meteors.push({ x: trackLeft + 24 + Math.random() * (trackRight - trackLeft - 48), y: sim.cameraY - 30, vy: 260 + Math.random() * 140, r: 10 + Math.random() * 8 });
+        }
+        sim.meteors = sim.meteors.filter((m) => m.y < sim.cameraY + H + 60);
+        sim.meteors.forEach((m) => {
+          m.y += m.vy * dt;
+          alive.forEach((r) => {
+            if (Math.hypot(r.x - m.x, r.y - m.y) < r.r + m.r) {
+              r.hp -= 28;
+              m.y = sim.cameraY + H + 120;
+              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.65, true);
+              if (r.hp <= 0) {
+                r.alive = false;
+                setRaffleLastElim(`Meteorito sacó a ${r.name}`);
+                if (!raffleMutedRef.current) getRaffleAudio().playKnockout();
+              }
+            }
+          });
+        });
         if (!sim.boss && sim.elapsed >= 12 && alive.length > 0) {
           sim.boss = { x: W / 2, y: Math.max(60, sim.cameraY + 80), vx: 110, fireCooldown: 0.4 };
           if (!raffleMutedRef.current) getRaffleAudio().playPirateArrg();
@@ -1891,9 +1910,27 @@ export default function BeybladeXLeagueManager() {
       ctx.translate(0, -sim.cameraY);
       ctx.fillStyle = '#090b10';
       ctx.fillRect(trackLeft, sim.cameraY - 40, trackRight - trackLeft, H + 80);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 2;
+      for (let ly = Math.floor(sim.cameraY / 60) * 60; ly < sim.cameraY + H + 60; ly += 60) {
+        ctx.beginPath();
+        ctx.moveTo(W / 2, ly);
+        ctx.lineTo(W / 2, ly + 28);
+        ctx.stroke();
+      }
       ctx.strokeStyle = theme.accentHex;
       ctx.lineWidth = 3;
       ctx.strokeRect(trackLeft, sim.cameraY - 20, trackRight - trackLeft, H + 40);
+
+      sim.meteors.forEach((m) => {
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFE600';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      });
 
       sim.racers.forEach((r) => {
         if (!r.alive || r.y < sim.cameraY - 40 || r.y > sim.cameraY + H + 40) return;
@@ -2046,12 +2083,23 @@ export default function BeybladeXLeagueManager() {
               b.vy += ny * 3.5;
               a.hp -= 55;
               b.hp -= 55;
+              sim.shake = 6;
+              sim.shockwaves.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: 8, maxR: 48, alpha: 0.9, color: a.color });
+              for (let s = 0; s < 6; s++) {
+                const ang = Math.random() * Math.PI * 2;
+                sim.sparks.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: Math.cos(ang) * (2 + Math.random() * 4), vy: Math.sin(ang) * (2 + Math.random() * 4), life: 1, color: '#FFE600' });
+              }
               if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.75, true);
               if (b.hp <= 0) { b.alive = false; setRaffleLastElim(`${a.name} sacó a ${b.name}`); }
               if (a.hp <= 0) { a.alive = false; setRaffleLastElim(`${b.name} sacó a ${a.name}`); }
             }
           }
         }
+        sim.shockwaves = sim.shockwaves.filter((w) => w.alpha > 0.04);
+        sim.shockwaves.forEach((w) => { w.r += 2.2; w.alpha *= 0.9; });
+        sim.sparks = sim.sparks.filter((p) => p.life > 0.05);
+        sim.sparks.forEach((p) => { p.x += p.vx; p.y += p.vy; p.life *= 0.88; });
+        sim.shake *= 0.86;
       }
 
       const remaining = sim.tops.filter((t) => t.alive);
@@ -2064,6 +2112,8 @@ export default function BeybladeXLeagueManager() {
       }
 
       ctx.clearRect(0, 0, size, size);
+      ctx.save();
+      if (sim.shake > 0.3) ctx.translate((Math.random() - 0.5) * sim.shake, (Math.random() - 0.5) * sim.shake);
       ctx.fillStyle = '#07090d';
       ctx.beginPath();
       ctx.arc(center, center, stadiumR + 6, 0, Math.PI * 2);
@@ -2073,6 +2123,29 @@ export default function BeybladeXLeagueManager() {
       ctx.beginPath();
       ctx.arc(center, center, stadiumR - 8, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.arc(center, center, stadiumR * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      sim.shockwaves.forEach((w) => {
+        ctx.strokeStyle = w.color;
+        ctx.globalAlpha = w.alpha;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
+      sim.sparks.forEach((p) => {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.life;
+        ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      });
+      ctx.globalAlpha = 1;
 
       remaining.forEach((t) => {
         ctx.save();
@@ -2106,8 +2179,10 @@ export default function BeybladeXLeagueManager() {
         setRaffleFinalDuel(null);
         setRaffleWinner(remaining[0]?.name || 'Empate');
         if (!raffleMutedRef.current) getRaffleAudio().playVictory();
+        ctx.restore();
         return;
       }
+      ctx.restore();
       sim.rafId = requestAnimationFrame(step);
     };
     raffleSimRef.current.rafId = requestAnimationFrame(step);
@@ -2873,6 +2948,8 @@ export default function BeybladeXLeagueManager() {
                         <th onClick={() => handleSort('burst')} className="py-2.5 px-2.5 text-center cursor-pointer text-red-400">BURST <SortIcon col="burst" /></th>
                         <th onClick={() => handleSort('xtreme')} className="py-2.5 px-2.5 text-center cursor-pointer text-purple-400">XTREME <SortIcon col="xtreme" /></th>
                         <th onClick={() => handleSort('xzero')} className="py-2.5 px-2.5 text-center cursor-pointer text-fuchsia-400">X.ZERO <SortIcon col="xzero" /></th>
+                        <th onClick={() => handleSort('auto')} className="py-2.5 px-2.5 text-center cursor-pointer text-zinc-300">AUTO <SortIcon col="auto" /></th>
+                        <th onClick={() => handleSort('fouls')} className="py-2.5 px-2.5 text-center cursor-pointer text-rose-400">FALTAS <SortIcon col="fouls" /></th>
                         <th onClick={() => handleSort('totalPts')} className="py-2.5 px-2.5 text-center cursor-pointer text-white">TOTAL <SortIcon col="totalPts" /></th>
                       </tr>
                     </thead>
@@ -2910,6 +2987,8 @@ export default function BeybladeXLeagueManager() {
                           <td className="py-2.5 px-2.5 text-center text-red-400">{p.burst}</td>
                           <td className="py-2.5 px-2.5 text-center text-purple-400">{p.xtreme}</td>
                           <td className="py-2.5 px-2.5 text-center text-fuchsia-400">{p.xzero}</td>
+                          <td className="py-2.5 px-2.5 text-center text-zinc-300">{p.auto || 0}</td>
+                          <td className="py-2.5 px-2.5 text-center font-bold text-rose-400">{p.fouls || 0}</td>
                           <td className="py-2.5 px-2.5 text-center font-black text-white">{p.totalPts}</td>
                         </tr>
                       ))}
