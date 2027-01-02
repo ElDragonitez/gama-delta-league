@@ -2037,6 +2037,8 @@ export default function BeybladeXLeagueManager() {
         turbo: 25 + Math.random() * 45,
         boosting: false,
         boostTimer: 0,
+        onRailTimer: 0,
+        railDir: 1,
         beastBuff: 0,
         trail: [],
         alive: true,
@@ -2103,6 +2105,7 @@ export default function BeybladeXLeagueManager() {
         alive.forEach((a) => {
           a.turbo = Math.min(100, a.turbo + 22 * dt);
           if (a.beastBuff > 0) a.beastBuff -= dt;
+          if (a.onRailTimer > 0) a.onRailTimer -= dt;
 
           // Buscar rival más cercano para atacar
           let target = null;
@@ -2144,22 +2147,22 @@ export default function BeybladeXLeagueManager() {
 
           // Estela luminosa
           a.trail.push({ x: a.x, y: a.y });
-          if (a.trail.length > (a.boosting ? 10 : 6)) a.trail.shift();
+          if (a.trail.length > (a.boosting || a.onRailTimer > 0 ? 12 : 6)) a.trail.shift();
 
           a.x += a.vx;
           a.y += a.vy;
-          a.spinAngle += a.boosting ? 1.35 : 0.85;
+          a.spinAngle += a.boosting || a.onRailTimer > 0 ? 1.85 : 0.85;
           a.hp -= 14 * dt;
 
-          // Limitar velocidad máxima para mantener el control en el estadio
+          // Limitar velocidad máxima (x2 al recorrer el riel Xtreme Line)
           const spd = Math.hypot(a.vx, a.vy) || 1;
-          const maxSpd = a.boosting ? 21 : 14;
+          const maxSpd = a.onRailTimer > 0 ? 28 : a.boosting ? 21 : 14;
           if (spd > maxSpd) {
             a.vx = (a.vx / spd) * maxSpd;
             a.vy = (a.vy / spd) * maxSpd;
           }
 
-          // Rebote en la Xtreme Line
+          // Conexión y recorrido por la Xtreme Line (riel rojo) con x2 ATK y Velocidad
           const dxC = a.x - center;
           const dyC = a.y - center;
           const distC = Math.hypot(dxC, dyC) || 1;
@@ -2168,13 +2171,25 @@ export default function BeybladeXLeagueManager() {
             const ny = dyC / distC;
             a.x = center + nx * (stadiumR - a.r);
             a.y = center + ny * (stadiumR - a.r);
-            const dot = a.vx * nx + a.vy * ny;
-            if (dot > 0) {
-              a.vx -= 1.85 * dot * nx;
-              a.vy -= 1.85 * dot * ny;
-              a.turbo = Math.min(100, a.turbo + 12);
-              addSparks(a.x, a.y, '#00F5FF', 5);
+
+            if (a.onRailTimer <= 0) {
+              a.onRailTimer = 1.15;
+              a.boosting = true;
+              a.boostTimer = 1.15;
+              // Determinar dirección tangencial según su velocidad actual
+              const cross = nx * a.vy - ny * a.vx;
+              a.railDir = cross >= 0 ? 1 : -1;
+              sim.floatingTexts.push({ x: a.x, y: a.y - 20, text: 'x2 ATK!', color: '#FF1E42', life: 0.9 });
+              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.9, true);
             }
+
+            // Recorrer el riel tangencialmente a velocidad x2
+            const tx = -ny * a.railDir;
+            const ty = nx * a.railDir;
+            a.vx = tx * 26;
+            a.vy = ty * 26;
+            a.turbo = Math.min(100, a.turbo + 18);
+            addSparks(a.x, a.y, '#FF1E42', 4);
           }
 
           if (a.hp <= 0) {
@@ -2210,8 +2225,8 @@ export default function BeybladeXLeagueManager() {
               a.turbo = Math.min(100, a.turbo + 10);
               b.turbo = Math.min(100, b.turbo + 10);
 
-              const dmgA = (b.boosting ? 95 : 52) * (b.beastBuff > 0 ? 1.65 : 1);
-              const dmgB = (a.boosting ? 95 : 52) * (a.beastBuff > 0 ? 1.65 : 1);
+              const dmgA = (b.boosting ? 95 : 52) * (b.beastBuff > 0 ? 1.65 : 1) * (b.onRailTimer > 0 ? 2 : 1);
+              const dmgB = (a.boosting ? 95 : 52) * (a.beastBuff > 0 ? 1.65 : 1) * (a.onRailTimer > 0 ? 2 : 1);
               a.hp -= dmgA;
               b.hp -= dmgB;
               const midX = (a.x + b.x) / 2;
@@ -2347,8 +2362,8 @@ export default function BeybladeXLeagueManager() {
             if (idx === 0) ctx.moveTo(pt.x, pt.y);
             else ctx.lineTo(pt.x, pt.y);
           });
-          ctx.strokeStyle = t.boosting ? '#FFE600' : t.color;
-          ctx.globalAlpha = t.boosting ? 0.55 : 0.25;
+          ctx.strokeStyle = t.onRailTimer > 0 ? '#FF1E42' : t.boosting ? '#FFE600' : t.color;
+          ctx.globalAlpha = t.boosting || t.onRailTimer > 0 ? 0.65 : 0.25;
           ctx.lineWidth = t.r * 0.75;
           ctx.lineCap = 'round';
           ctx.stroke();
