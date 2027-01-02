@@ -734,7 +734,7 @@ export default function BeybladeXLeagueManager() {
   const [tournamentSelectedIds, setTournamentSelectedIds] = useState([]);
   const [selectedTournamentId, setSelectedTournamentId] = useState(null);
   const [tournamentStageTab, setTournamentStageTab] = useState('A');
-
+  const [rrStageTab, setRrStageTab] = useState('RR');
   // Modo Juez
   const [judgeSession, setJudgeSession] = useState(null);
   const [coinFlipState, setCoinFlipState] = useState(null);
@@ -1347,43 +1347,30 @@ export default function BeybladeXLeagueManager() {
     showToast('¡Gran Final (Bo3 a 5 pts) generada!');
   };
 
-  // ========================================================================
-  // MODO JUEZ (CON SETS AUTOMÁTICOS SET 1 / SET 2 / SET 3)
-  // ========================================================================
-  const handleOpenJudge = (tournamentId, matchId) => {
-    const t = tournaments.find((x) => x.id === tournamentId);
-    const m = t?.matches.find((x) => x.id === matchId);
-    if (!t || !m) return;
-    const isTop8 = m.stage === 'top8' || m.stage === 'final' || m.stage === 'ko' || m.setsToWin >= 2;
-    const p1Deck = (playersMap[m.player1Id]?.deck || DEFAULT_DECK()).map((d) => ({ ...d }));
-    const p2Deck = (playersMap[m.player2Id]?.deck || DEFAULT_DECK()).map((d) => ({ ...d }));
-    setJudgeSession({
-      tournamentId: t.id,
-      tournamentName: t.name,
-      matchId: m.id,
-      roundLabel: m.roundLabel,
-      isTop8,
-      p1Id: m.player1Id,
-      p2Id: m.player2Id,
+  const handleGenerateRRFinal = (tournamentId, top1Id, top2Id) => {
+    if (!top1Id || !top2Id) {
+      return showToast('Se requieren los 2 mejores del Round Robin');
+    }
+    const finalMatch = {
+      id: `${tournamentId}_rr_final_1`,
+      stage: 'rr_final',
+      phase: 'gf',
+      group: 'FINAL',
+      roundLabel: 'FINAL · 1º vs 2º (Bo3 a 5 pts)',
+      player1Id: top1Id,
+      player2Id: top2Id,
+      targetPoints: 5,
+      setsToWin: 2,
       score1: 0,
       score2: 0,
       sets1: 0,
       sets2: 0,
-      fouls1: 0,
-      fouls2: 0,
-      totalFouls1: 0,
-      totalFouls2: 0,
-      finishes1: { spin: 0, over: 0, burst: 0, xtreme: 0, xzero: 0, auto: 0 },
-      finishes2: { spin: 0, over: 0, burst: 0, xtreme: 0, xzero: 0, auto: 0 },
-      deck1: p1Deck,
-      deck2: p2Deck,
-      deckSlotIndex: 0,
-      deckOrderConfirmed: false,
-      needsReorder: false,
-      actionLog: [],
       winnerId: null,
-      historyStack: [],
-    });
+      status: 'pending',
+    };
+    setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, finalMatch] } : item)));
+    setRrStageTab('FINAL');
+    showToast('¡Final del Round Robin generada (Bo3 a 5 pts)!');
   };
 
   const pushJudgeSnapshot = (s) => ({
@@ -3146,7 +3133,134 @@ export default function BeybladeXLeagueManager() {
 
             {activeTournament && activeTournament.format !== 'two-stage' && (
               <div className="space-y-2.5">
-                {activeTournament.matches.map((m) => (
+                {activeTournament.format === 'round-robin' && (() => {
+                  const rrMatches = activeTournament.matches.filter((m) => m.stage === 'rr' || m.group === 'RR');
+                  const rrFinalMatches = activeTournament.matches.filter((m) => m.stage === 'rr_final' || m.group === 'FINAL');
+                  const rrPlayerIds = Array.from(new Set(rrMatches.flatMap((m) => [m.player1Id, m.player2Id]).filter(Boolean)));
+                  const rrStandings = computeGroupStandings(rrPlayerIds, rrMatches, playersMap);
+                  const rrPendingCount = rrMatches.filter((m) => m.status !== 'completed').length;
+                  const rrComplete = rrMatches.length > 0 && rrPendingCount === 0;
+                  const rrChampion = rrFinalMatches[0]?.status === 'completed' && rrFinalMatches[0]?.winnerId ? playersMap[rrFinalMatches[0].winnerId] : null;
+                  const showFinalTab = rrStageTab === 'FINAL' && rrComplete;
+
+                  return (
+                    <div className="space-y-3">
+                      <div className={`rounded-2xl border p-3 flex flex-wrap gap-2 ${theme.cardBg}`}>
+                        <button
+                          type="button"
+                          onClick={() => setRrStageTab('RR')}
+                          className={`flex-1 min-w-[110px] py-2 px-3 rounded-xl border text-center ${!showFinalTab ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}
+                        >
+                          <p className="text-xs font-black">Round Robin</p>
+                          <p className="text-[9px]">{rrPendingCount} pend.</p>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!rrComplete}
+                          onClick={() => setRrStageTab('FINAL')}
+                          className={`flex-1 min-w-[110px] py-2 px-3 rounded-xl border text-center ${!rrComplete ? 'bg-[#07080b] border-white/5 text-zinc-600 cursor-not-allowed' : showFinalTab ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}
+                        >
+                          <p className="text-xs font-black inline-flex items-center justify-center gap-1">
+                            {rrComplete ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />} Final
+                          </p>
+                          <p className="text-[9px]">{rrComplete ? 'Desbloqueada · Bo3' : `Faltan ${rrPendingCount}`}</p>
+                        </button>
+                      </div>
+
+                      {!showFinalTab ? (
+                        <div className="space-y-3">
+                          <div className={`rounded-2xl border overflow-hidden ${theme.cardBg}`}>
+                            <div className="px-4 py-2.5 border-b border-white/[0.08] flex items-center justify-between">
+                              <h4 className="text-xs font-black text-white">Posiciones · Round Robin</h4>
+                              <span className="text-[10px] font-black text-emerald-400 uppercase">Top 2 clasifican</span>
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-[11px] text-left">
+                                <thead className="bg-black/50 text-zinc-400 uppercase text-[10px]">
+                                  <tr>
+                                    <th className="py-2 px-3">#</th>
+                                    <th className="py-2 px-3">Blader</th>
+                                    <th className="py-2 px-2 text-center">PJ</th>
+                                    <th className="py-2 px-2 text-center">V</th>
+                                    <th className="py-2 px-2 text-center">D</th>
+                                    <th className="py-2 px-2 text-center">PF</th>
+                                    <th className="py-2 px-2 text-center">Dif</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-white/[0.05]">
+                                  {rrStandings.map((row, idx) => (
+                                    <tr key={row.id} className={idx < 2 ? 'bg-emerald-500/[0.05]' : ''}>
+                                      <td className="py-2 px-3 font-black">{idx + 1}</td>
+                                      <td className="py-2 px-3 font-bold text-white">{row.name}</td>
+                                      <td className="py-2 px-2 text-center text-zinc-400">{row.pj}</td>
+                                      <td className="py-2 px-2 text-center font-black text-emerald-400">{row.wins}</td>
+                                      <td className="py-2 px-2 text-center text-rose-400">{row.losses}</td>
+                                      <td className="py-2 px-2 text-center">{row.pf}</td>
+                                      <td className="py-2 px-2 text-center font-bold">{row.diff > 0 ? `+${row.diff}` : row.diff}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {rrMatches.map((m) => (
+                              <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                                <div className="min-w-0">
+                                  <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
+                                  <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
+                                  <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: ${m.score1} - ${m.score2} pts` : 'Pendiente'}</p>
+                                </div>
+                                {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {rrChampion && (
+                            <div className="rounded-3xl border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 p-5 text-center space-y-1">
+                              <Crown className="w-8 h-8 text-amber-400 mx-auto" />
+                              <p className="text-[10px] font-black uppercase tracking-widest text-amber-300">Campeón del Torneo</p>
+                              <p className="text-2xl font-black text-white">{rrChampion.name}</p>
+                            </div>
+                          )}
+
+                          {rrFinalMatches.length === 0 ? (
+                            <div className={`rounded-2xl border p-5 text-center space-y-3 ${theme.cardBg}`}>
+                              <Crown className="w-8 h-8 text-amber-400 mx-auto" />
+                              <p className="text-xs font-black uppercase text-amber-400">Finalists · Top 2 del Round Robin</p>
+                              <p className="text-base font-black text-white">
+                                1º {rrStandings[0]?.name || '—'} vs 2º {rrStandings[1]?.name || '—'}
+                              </p>
+                              <p className="text-[11px] text-zinc-400">Lucharán por el primer lugar en formato Bo3 a 5 puntos.</p>
+                              <button
+                                type="button"
+                                onClick={() => handleGenerateRRFinal(activeTournament.id, rrStandings[0]?.id, rrStandings[1]?.id)}
+                                className={`w-full py-3 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 ${theme.primaryBtn}`}
+                              >
+                                <Swords className="w-4 h-4" /> Generar Final (Bo3 a 5 pts)
+                              </button>
+                            </div>
+                          ) : (
+                            rrFinalMatches.map((m) => (
+                              <div key={m.id} className={`rounded-2xl border p-4 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                                <div className="min-w-0">
+                                  <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
+                                  <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
+                                  <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p>
+                                </div>
+                                {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+                {activeTournament.format !== 'round-robin' && activeTournament.matches.map((m) => (
                   <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
                     <div className="min-w-0">
                       <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
