@@ -2250,26 +2250,83 @@ export default function BeybladeXLeagueManager() {
         ctx.translate((Math.random() - 0.5) * sim.shake, (Math.random() - 0.5) * sim.shake);
       }
 
-      // Estadio Beyblade X original con Xtreme Line dentada
+      // Estadio Beyblade X oficial fiel a la foto
+      // 1) Carcasa exterior negra con 2 esquinas de salida (pockets) abajo
       ctx.fillStyle = '#07090d';
-      ctx.beginPath();
-      ctx.arc(center, center, stadiumR + 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(center, center, stadiumR + 2, 0, Math.PI * 2);
+      ctx.arc(center, center, stadiumR + 12, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
 
-      // Riel dentado (Xtreme Line)
-      ctx.save();
-      ctx.strokeStyle = sim.beastActive ? sim.beastColor : theme.accentHex;
-      ctx.lineWidth = 5;
-      ctx.setLineDash([12, 8]);
+      // Bolsillos / zonas de salida (Over / Xtreme pockets) en las esquinas inferiores
+      const drawPocket = (px, py, rot) => {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+        ctx.fillStyle = '#030406';
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-24, -14, 48, 28, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawPocket(center - 135, center + 128, 0.72);
+      drawPocket(center + 135, center + 128, -0.72);
+
+      // 2) Bowl interno con anillos curvos sutiles
+      const bowlGrad = ctx.createRadialGradient(center, center, 16, center, center, stadiumR - 14);
+      bowlGrad.addColorStop(0, '#181b22');
+      bowlGrad.addColorStop(0.65, '#0d0f14');
+      bowlGrad.addColorStop(1, '#07080c');
+      ctx.fillStyle = bowlGrad;
       ctx.beginPath();
-      ctx.arc(center, center, stadiumR - 9, 0, Math.PI * 2);
+      ctx.arc(center, center, stadiumR - 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(center, center, stadiumR * 0.56, 0.3, Math.PI - 0.3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(center, center, stadiumR * 0.56, Math.PI + 0.3, Math.PI * 2 - 0.3);
+      ctx.stroke();
+
+      // 3) Riel dentado rojo (Xtreme Line) con la muesca superior hacia adentro
+      const railR = stadiumR - 16;
+      const railColor = sim.beastActive ? sim.beastColor : '#FF1E42';
+      ctx.save();
+      ctx.strokeStyle = railColor;
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.arc(center, center, railR, -Math.PI / 2 + 0.24, Math.PI * 1.5 - 0.24);
+      // Muesca superior característica hacia adentro
+      const notchAngleL = -Math.PI / 2 - 0.24;
+      const notchAngleR = -Math.PI / 2 + 0.24;
+      ctx.moveTo(center + Math.cos(notchAngleL) * railR, center + Math.sin(notchAngleL) * railR);
+      ctx.quadraticCurveTo(center, center - railR + 46, center + Math.cos(notchAngleR) * railR, center + Math.sin(notchAngleR) * railR);
+      ctx.stroke();
+
+      // Dientes del riel Xtreme Line
+      ctx.strokeStyle = '#090b10';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.arc(center, center, railR, -Math.PI / 2 + 0.24, Math.PI * 1.5 - 0.24);
       ctx.stroke();
       ctx.restore();
+
+      // Logo sutil "BEYBLADE X" en la parte inferior del estadio
+      ctx.font = 'italic 900 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillText('BEYBLADE X', center, center + stadiumR - 2);
 
       // Ondas expansivas
       sim.shockwaves.forEach((w) => {
@@ -3114,6 +3171,7 @@ export default function BeybladeXLeagueManager() {
                         <th onClick={() => handleSort('burst')} className="py-2.5 px-2.5 text-center cursor-pointer text-red-400">BURST <SortIcon col="burst" /></th>
                         <th onClick={() => handleSort('xtreme')} className="py-2.5 px-2.5 text-center cursor-pointer text-purple-400">XTREME <SortIcon col="xtreme" /></th>
                         <th onClick={() => handleSort('xzero')} className="py-2.5 px-2.5 text-center cursor-pointer text-fuchsia-400">X.ZERO <SortIcon col="xzero" /></th>
+                        <th onClick={() => handleSort('fouls')} className="py-2.5 px-2.5 text-center cursor-pointer text-rose-400">FALTAS <SortIcon col="fouls" /></th>
                         <th onClick={() => handleSort('totalPts')} className="py-2.5 px-2.5 text-center cursor-pointer text-white">TOTAL <SortIcon col="totalPts" /></th>
                       </tr>
                     </thead>
@@ -3131,6 +3189,7 @@ export default function BeybladeXLeagueManager() {
                           <td className="py-2.5 px-2.5 text-center text-red-400">{p.burst}</td>
                           <td className="py-2.5 px-2.5 text-center text-purple-400">{p.xtreme}</td>
                           <td className="py-2.5 px-2.5 text-center text-fuchsia-400">{p.xzero}</td>
+                          <td className="py-2.5 px-2.5 text-center font-bold text-rose-400">{p.fouls || 0}</td>
                           <td className="py-2.5 px-2.5 text-center font-black text-white">{p.totalPts}</td>
                         </tr>
                       ))}
@@ -3151,6 +3210,12 @@ export default function BeybladeXLeagueManager() {
                           <th onClick={() => handleBeySort('playerName')} className="py-2.5 px-3 cursor-pointer">BLADER <BeySortIcon col="playerName" /></th>
                           <th onClick={() => handleBeySort('wins')} className="py-2.5 px-2.5 text-center cursor-pointer text-emerald-400">V <BeySortIcon col="wins" /></th>
                           <th onClick={() => handleBeySort('losses')} className="py-2.5 px-2.5 text-center cursor-pointer text-rose-400">D <BeySortIcon col="losses" /></th>
+                          <th onClick={() => handleBeySort('spin')} className="py-2.5 px-2.5 text-center cursor-pointer text-blue-400">SPIN <BeySortIcon col="spin" /></th>
+                          <th onClick={() => handleBeySort('over')} className="py-2.5 px-2.5 text-center cursor-pointer text-amber-400">OVER <BeySortIcon col="over" /></th>
+                          <th onClick={() => handleBeySort('burst')} className="py-2.5 px-2.5 text-center cursor-pointer text-red-400">BURST <BeySortIcon col="burst" /></th>
+                          <th onClick={() => handleBeySort('xtreme')} className="py-2.5 px-2.5 text-center cursor-pointer text-purple-400">XTREME <BeySortIcon col="xtreme" /></th>
+                          <th onClick={() => handleBeySort('xzero')} className="py-2.5 px-2.5 text-center cursor-pointer text-fuchsia-400">X.ZERO <BeySortIcon col="xzero" /></th>
+                          <th onClick={() => handleBeySort('auto')} className="py-2.5 px-2.5 text-center cursor-pointer text-zinc-400">AUTO <BeySortIcon col="auto" /></th>
                           <th onClick={() => handleBeySort('totalPts')} className="py-2.5 px-2.5 text-center cursor-pointer text-white">TOTAL <BeySortIcon col="totalPts" /></th>
                         </tr>
                       </thead>
@@ -3162,6 +3227,12 @@ export default function BeybladeXLeagueManager() {
                             <td className="py-2.5 px-3 text-zinc-300">{row.playerName}</td>
                             <td className="py-2.5 px-2.5 text-center text-emerald-400">{row.wins}</td>
                             <td className="py-2.5 px-2.5 text-center text-rose-400">{row.losses}</td>
+                            <td className="py-2.5 px-2.5 text-center text-blue-400">{row.spin}</td>
+                            <td className="py-2.5 px-2.5 text-center text-amber-400">{row.over}</td>
+                            <td className="py-2.5 px-2.5 text-center text-red-400">{row.burst}</td>
+                            <td className="py-2.5 px-2.5 text-center text-purple-400">{row.xtreme}</td>
+                            <td className="py-2.5 px-2.5 text-center text-fuchsia-400">{row.xzero}</td>
+                            <td className="py-2.5 px-2.5 text-center text-zinc-400">{row.auto}</td>
                             <td className="py-2.5 px-2.5 text-center font-black text-white">{row.totalPts}</td>
                           </tr>
                         ))}
