@@ -9,7 +9,6 @@ import {
   RotateCcw,
   Lock,
   Unlock,
-  Clock,
   ArrowRight,
   Crown,
   Gift,
@@ -33,6 +32,7 @@ import {
   Ban,
   LogIn,
   LogOut,
+  Sparkles,
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -50,13 +50,13 @@ import { getFirestore, doc, getDoc, setDoc, onSnapshot } from 'firebase/firestor
 // CONFIGURACIÓN DE FIREBASE (GAMA DELTA LEAGUE)
 // ========================================================================
 const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyDvyexQuvabyOWXixQp37VHG2AGfrc-O7A",
-  authDomain: "gama-delta-league.firebaseapp.com",
-  projectId: "gama-delta-league",
-  storageBucket: "gama-delta-league.firebasestorage.app",
-  messagingSenderId: "996544356681",
-  appId: "1:996544356681:web:b33e68629ce7cf503d7a98",
-  measurementId: "G-KDSNHBRX56",
+  apiKey: 'AIzaSyDvyexQuvabyOWXixQp37VHG2AGfrc-O7A',
+  authDomain: 'gama-delta-league.firebaseapp.com',
+  projectId: 'gama-delta-league',
+  storageBucket: 'gama-delta-league.firebasestorage.app',
+  messagingSenderId: '996544356681',
+  appId: '1:996544356681:web:b33e68629ce7cf503d7a98',
+  measurementId: 'G-KDSNHBRX56',
 };
 
 const INITIAL_ADMIN_EMAILS = ['santosortiz.oaao@gmail.com'].filter(Boolean);
@@ -69,11 +69,11 @@ try {
   auth = getAuth(firebaseApp);
   db = getFirestore(firebaseApp);
 } catch {
-  // En entornos sin SDK de Firebase sigue funcionando en modo local
+  // Modo local si no hay SDK de Firebase
 }
 
 // ========================================================================
-// CONSTANTES GLOBALES & ALMACENAMIENTO
+// CONSTANTES GLOBALES & TEMAS
 // ========================================================================
 const STORAGE_KEY = 'beyblade_x_league_v9_stable';
 
@@ -216,7 +216,7 @@ function compressImageToDataUrl(file, maxWidth = 900, quality = 0.72) {
 }
 
 // ========================================================================
-// UTILIDADES DE ELO, ESTILO DE JUEGO Y GRUPOS
+// UTILIDADES DE ELO, ESTILO DE JUEGO, GRUPOS & SUIZO
 // ========================================================================
 function computeEloDelta(winnerElo, loserElo, k = 32) {
   const expectedWinner = 1 / (1 + Math.pow(10, (loserElo - winnerElo) / 400));
@@ -307,6 +307,56 @@ function computeGroupStandings(groupPlayerIds = [], groupMatches = [], playersMa
   });
 }
 
+function computeSwissStandings(playerIds = [], swissMatches = [], playersMap = {}) {
+  const stats = {};
+  const opponents = {};
+  playerIds.forEach((id) => {
+    stats[id] = { id, name: playersMap[id]?.name || 'Blader', pj: 0, wins: 0, losses: 0, pf: 0, pc: 0, diff: 0, buchholz: 0 };
+    opponents[id] = [];
+  });
+  swissMatches.forEach((m) => {
+    if (m.status !== 'completed' || !m.winnerId) return;
+    if (m.isBye && stats[m.player1Id]) {
+      stats[m.player1Id].pj += 1;
+      stats[m.player1Id].wins += 1;
+      stats[m.player1Id].pf += 5;
+      stats[m.player1Id].diff = stats[m.player1Id].pf - stats[m.player1Id].pc;
+      return;
+    }
+    const p1 = m.player1Id;
+    const p2 = m.player2Id;
+    const s1 = Number(m.score1 ?? 0);
+    const s2 = Number(m.score2 ?? 0);
+    if (stats[p1] && stats[p2]) {
+      opponents[p1].push(p2);
+      opponents[p2].push(p1);
+      stats[p1].pj += 1; stats[p1].pf += s1; stats[p1].pc += s2;
+      stats[p2].pj += 1; stats[p2].pf += s2; stats[p2].pc += s1;
+      if (m.winnerId === p1) { stats[p1].wins += 1; stats[p2].losses += 1; }
+      else { stats[p2].wins += 1; stats[p1].losses += 1; }
+      stats[p1].diff = stats[p1].pf - stats[p1].pc;
+      stats[p2].diff = stats[p2].pf - stats[p2].pc;
+    }
+  });
+  Object.keys(stats).forEach((id) => {
+    stats[id].buchholz = opponents[id].reduce((sum, oppId) => sum + (stats[oppId]?.wins || 0), 0);
+  });
+  return Object.values(stats).sort((a, b) => {
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    if (b.buchholz !== a.buchholz) return b.buchholz - a.buchholz;
+    if (b.diff !== a.diff) return b.diff - a.diff;
+    if (b.pf !== a.pf) return b.pf - a.pf;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+function getSwissRecommendedRounds(playerCount) {
+  if (playerCount <= 8) return 3;
+  if (playerCount <= 16) return 4;
+  if (playerCount <= 32) return 5;
+  return 6;
+}
+
 function generateRoundRobinMatches(playerIds, groupLabel, tournamentId, stage = 'group') {
   const list = [...playerIds];
   if (list.length < 2) return [];
@@ -392,7 +442,7 @@ function createRaffleAudioEngine() {
     }
   };
 
-  const playBeastRoar = (beastColor, durationSec = 10) => {
+  const playBeastRoar = (beastColor, durationSec = 1.4) => {
     try {
       const ac = ensureCtx();
       if (!ac) return;
@@ -735,6 +785,8 @@ export default function BeybladeXLeagueManager() {
   const [selectedTournamentId, setSelectedTournamentId] = useState(null);
   const [tournamentStageTab, setTournamentStageTab] = useState('A');
   const [rrStageTab, setRrStageTab] = useState('RR');
+  const [swissStageTab, setSwissStageTab] = useState('R1');
+
   // Modo Juez
   const [judgeSession, setJudgeSession] = useState(null);
   const [coinFlipState, setCoinFlipState] = useState(null);
@@ -787,7 +839,7 @@ export default function BeybladeXLeagueManager() {
   const raffleAudioRef = useRef(null);
   const raffleCanvasRef = useRef(null);
   const raceCanvasRef = useRef(null);
-  const raceSimRef = useRef({ racers: [], meteors: [], boss: null, bullets: [], sparks: [], floatingTexts: [], rafId: null, lastTime: 0, elapsed: 0, paused: false, cameraY: 0, finishY: 36000 });
+  const raceSimRef = useRef({ racers: [], meteors: [], boss: null, borzdran: null, bullets: [], sparks: [], floatingTexts: [], rafId: null, lastTime: 0, elapsed: 0, paused: false, cameraY: 0, finishY: 24000 });
   const raffleSimRef = useRef({ tops: [], sparks: [], shockwaves: [], floatingTexts: [], shake: 0, rafId: null, lastTime: 0, elapsed: 0, paused: false });
 
   const theme = THEMES[themeId] || THEMES.red;
@@ -1162,7 +1214,7 @@ export default function BeybladeXLeagueManager() {
   };
 
   // ========================================================================
-  // TORNEOS (DOS FASES: GRUPOS -> TOP 8 -> SEMIFINALES -> FINAL EN BO3)
+  // TORNEOS (DOS FASES / ROUND ROBIN / KO / DOBLE ELIM / SUIZO)
   // ========================================================================
   const handleCreateTournament = () => {
     if (!isJudgeOrAdmin) return showToast('Solo Admin o Juez pueden crear torneos');
@@ -1191,6 +1243,45 @@ export default function BeybladeXLeagueManager() {
     let matches = [];
     if (tournamentFormat === 'round-robin') {
       matches = generateRoundRobinMatches(selectedIds, 'RR', id, 'rr');
+      setRrStageTab('RR');
+    } else if (tournamentFormat === 'swiss') {
+      const shuffled = [...selectedIds].sort(() => Math.random() - 0.5);
+      let idx = 1;
+      for (let i = 0; i < shuffled.length; i += 2) {
+        if (shuffled[i + 1]) {
+          matches.push({
+            id: `${id}_sw_r1_${idx++}`,
+            stage: 'swiss',
+            swissRound: 1,
+            group: 'R1',
+            roundLabel: 'SUIZO · RONDA 1',
+            player1Id: shuffled[i],
+            player2Id: shuffled[i + 1],
+            targetPoints: 5,
+            setsToWin: 1,
+            score1: 0, score2: 0, sets1: 0, sets2: 0,
+            winnerId: null,
+            status: 'pending',
+          });
+        } else {
+          matches.push({
+            id: `${id}_sw_r1_bye`,
+            stage: 'swiss',
+            swissRound: 1,
+            group: 'R1',
+            roundLabel: 'SUIZO · RONDA 1 (BYE)',
+            player1Id: shuffled[i],
+            player2Id: null,
+            isBye: true,
+            targetPoints: 5,
+            setsToWin: 1,
+            score1: 5, score2: 0, sets1: 0, sets2: 0,
+            winnerId: shuffled[i],
+            status: 'completed',
+          });
+        }
+      }
+      setSwissStageTab('R1');
     } else {
       let idx = 1;
       for (let i = 0; i < selectedIds.length; i += 2) {
@@ -1204,17 +1295,14 @@ export default function BeybladeXLeagueManager() {
             player2Id: selectedIds[i + 1],
             targetPoints: 5,
             setsToWin: 2,
-            score1: 0,
-            score2: 0,
-            sets1: 0,
-            sets2: 0,
+            score1: 0, score2: 0, sets1: 0, sets2: 0,
             winnerId: null,
             status: 'pending',
           });
         }
       }
     }
-    setTournaments((prev) => [{ id, name, format: tournamentFormat, groups: { A: [], B: [] }, matches }, ...prev]);
+    setTournaments((prev) => [{ id, name, format: tournamentFormat, groups: { A: [], B: [] }, swissPlayers: tournamentFormat === 'swiss' ? selectedIds : undefined, matches }, ...prev]);
     setSelectedTournamentId(id);
     setTournamentStageTab('A');
     showToast(`Torneo "${name}" creado.`);
@@ -1264,10 +1352,7 @@ export default function BeybladeXLeagueManager() {
       player2Id: qf.p2,
       targetPoints: 5,
       setsToWin: 2,
-      score1: 0,
-      score2: 0,
-      sets1: 0,
-      sets2: 0,
+      score1: 0, score2: 0, sets1: 0, sets2: 0,
       winnerId: null,
       status: 'pending',
     }));
@@ -1281,40 +1366,8 @@ export default function BeybladeXLeagueManager() {
       return showToast('Completa las 4 partidas del Top 8 para generar Semifinales');
     }
     const sfMatches = [
-      {
-        id: `${tournamentId}_sf_1`,
-        stage: 'top8',
-        phase: 'sf',
-        group: 'SF',
-        roundLabel: 'SF1 · Ganador QF1 vs Ganador QF2',
-        player1Id: qfMatches[0].winnerId,
-        player2Id: qfMatches[1].winnerId,
-        targetPoints: 5,
-        setsToWin: 2,
-        score1: 0,
-        score2: 0,
-        sets1: 0,
-        sets2: 0,
-        winnerId: null,
-        status: 'pending',
-      },
-      {
-        id: `${tournamentId}_sf_2`,
-        stage: 'top8',
-        phase: 'sf',
-        group: 'SF',
-        roundLabel: 'SF2 · Ganador QF3 vs Ganador QF4',
-        player1Id: qfMatches[2].winnerId,
-        player2Id: qfMatches[3].winnerId,
-        targetPoints: 5,
-        setsToWin: 2,
-        score1: 0,
-        score2: 0,
-        sets1: 0,
-        sets2: 0,
-        winnerId: null,
-        status: 'pending',
-      },
+      { id: `${tournamentId}_sf_1`, stage: 'top8', phase: 'sf', group: 'SF', roundLabel: 'SF1 · Ganador QF1 vs Ganador QF2', player1Id: qfMatches[0].winnerId, player2Id: qfMatches[1].winnerId, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' },
+      { id: `${tournamentId}_sf_2`, stage: 'top8', phase: 'sf', group: 'SF', roundLabel: 'SF2 · Ganador QF3 vs Ganador QF4', player1Id: qfMatches[2].winnerId, player2Id: qfMatches[3].winnerId, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' },
     ];
     setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, ...sfMatches] } : item)));
     setTournamentStageTab('SF');
@@ -1325,54 +1378,114 @@ export default function BeybladeXLeagueManager() {
     if (sfMatches.length < 2 || sfMatches.some((m) => m.status !== 'completed' || !m.winnerId)) {
       return showToast('Completa las 2 Semifinales para generar la Gran Final');
     }
-    const grandFinal = {
-      id: `${tournamentId}_gf_1`,
-      stage: 'final',
-      phase: 'gf',
-      group: 'GF',
-      roundLabel: 'GRAN FINAL · Bo3 a 5 pts',
-      player1Id: sfMatches[0].winnerId,
-      player2Id: sfMatches[1].winnerId,
-      targetPoints: 5,
-      setsToWin: 2,
-      score1: 0,
-      score2: 0,
-      sets1: 0,
-      sets2: 0,
-      winnerId: null,
-      status: 'pending',
-    };
+    const grandFinal = { id: `${tournamentId}_gf_1`, stage: 'final', phase: 'gf', group: 'GF', roundLabel: 'GRAN FINAL · Bo3 a 5 pts', player1Id: sfMatches[0].winnerId, player2Id: sfMatches[1].winnerId, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' };
     setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, grandFinal] } : item)));
     setTournamentStageTab('GF');
     showToast('¡Gran Final (Bo3 a 5 pts) generada!');
   };
 
   const handleGenerateRRFinal = (tournamentId, top1Id, top2Id) => {
-    if (!top1Id || !top2Id) {
-      return showToast('Se requieren los 2 mejores del Round Robin');
-    }
-    const finalMatch = {
-      id: `${tournamentId}_rr_final_1`,
-      stage: 'rr_final',
-      phase: 'gf',
-      group: 'FINAL',
-      roundLabel: 'FINAL · 1º vs 2º (Bo3 a 5 pts)',
-      player1Id: top1Id,
-      player2Id: top2Id,
-      targetPoints: 5,
-      setsToWin: 2,
-      score1: 0,
-      score2: 0,
-      sets1: 0,
-      sets2: 0,
-      winnerId: null,
-      status: 'pending',
-    };
+    if (!top1Id || !top2Id) return showToast('Se requieren los 2 mejores del Round Robin');
+    const finalMatch = { id: `${tournamentId}_rr_final_1`, stage: 'rr_final', phase: 'gf', group: 'FINAL', roundLabel: 'FINAL · 1º vs 2º (Bo3 a 5 pts)', player1Id: top1Id, player2Id: top2Id, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' };
     setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, finalMatch] } : item)));
     setRrStageTab('FINAL');
     showToast('¡Final del Round Robin generada (Bo3 a 5 pts)!');
   };
 
+  const handleGenerateNextSwissRound = (tournamentId, nextRoundNum, standings, existingSwissMatches) => {
+    const orderedIds = standings.map((s) => s.id);
+    const playedPairs = new Set();
+    const byesReceived = new Set();
+    existingSwissMatches.forEach((m) => {
+      if (m.isBye && m.player1Id) byesReceived.add(m.player1Id);
+      else if (m.player1Id && m.player2Id) {
+        playedPairs.add(`${m.player1Id}|${m.player2Id}`);
+        playedPairs.add(`${m.player2Id}|${m.player1Id}`);
+      }
+    });
+    const pool = [...orderedIds];
+    const newMatches = [];
+    let byePlayerId = null;
+    if (pool.length % 2 !== 0) {
+      for (let i = pool.length - 1; i >= 0; i--) {
+        if (!byesReceived.has(pool[i])) {
+          byePlayerId = pool.splice(i, 1)[0];
+          break;
+        }
+      }
+      if (!byePlayerId) byePlayerId = pool.pop();
+    }
+    let idx = 1;
+    while (pool.length >= 2) {
+      const p1 = pool.shift();
+      let oppIdx = pool.findIndex((cand) => !playedPairs.has(`${p1}|${cand}`));
+      if (oppIdx === -1) oppIdx = 0;
+      const p2 = pool.splice(oppIdx, 1)[0];
+      newMatches.push({
+        id: `${tournamentId}_sw_r${nextRoundNum}_${idx++}`,
+        stage: 'swiss',
+        swissRound: nextRoundNum,
+        group: `R${nextRoundNum}`,
+        roundLabel: `SUIZO · RONDA ${nextRoundNum}`,
+        player1Id: p1, player2Id: p2,
+        targetPoints: 5, setsToWin: 1, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending',
+      });
+    }
+    if (byePlayerId) {
+      newMatches.push({
+        id: `${tournamentId}_sw_r${nextRoundNum}_bye`,
+        stage: 'swiss',
+        swissRound: nextRoundNum,
+        group: `R${nextRoundNum}`,
+        roundLabel: `SUIZO · RONDA ${nextRoundNum} (BYE)`,
+        player1Id: byePlayerId, player2Id: null, isBye: true,
+        targetPoints: 5, setsToWin: 1, score1: 5, score2: 0, sets1: 0, sets2: 0, winnerId: byePlayerId, status: 'completed',
+      });
+    }
+    setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, ...newMatches] } : item)));
+    setSwissStageTab(`R${nextRoundNum}`);
+    showToast(`Ronda ${nextRoundNum} del Formato Suizo generada.`);
+  };
+
+  const handleGenerateSwissTopCut = (tournamentId, standings, cutSize) => {
+    const topIds = standings.slice(0, cutSize).map((s) => s.id);
+    if (topIds.length < cutSize) return showToast(`Se requieren ${cutSize} jugadores para el corte Top ${cutSize}`);
+    const newMatches = cutSize === 8
+      ? [
+          { label: 'QF1 · 1º vs 8º', p1: topIds[0], p2: topIds[7] },
+          { label: 'QF2 · 4º vs 5º', p1: topIds[3], p2: topIds[4] },
+          { label: 'QF3 · 2º vs 7º', p1: topIds[1], p2: topIds[6] },
+          { label: 'QF4 · 3º vs 6º', p1: topIds[2], p2: topIds[5] },
+        ].map((qf, idx) => ({ id: `${tournamentId}_sw_qf_${idx + 1}`, stage: 'swiss_ko', phase: 'qf', group: 'TOP8', roundLabel: qf.label, player1Id: qf.p1, player2Id: qf.p2, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' }))
+      : [
+          { label: 'SF1 · 1º vs 4º', p1: topIds[0], p2: topIds[3] },
+          { label: 'SF2 · 2º vs 3º', p1: topIds[1], p2: topIds[2] },
+        ].map((sf, idx) => ({ id: `${tournamentId}_sw_sf_${idx + 1}`, stage: 'swiss_ko', phase: 'sf', group: 'SF', roundLabel: sf.label, player1Id: sf.p1, player2Id: sf.p2, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' }));
+    setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, ...newMatches] } : item)));
+    setSwissStageTab(cutSize === 8 ? 'TOP8' : 'SF');
+    showToast(`Corte a Top ${cutSize} (Eliminación Directa Bo3) generado.`);
+  };
+
+  const handleGenerateSwissNextKO = (tournamentId, phaseFrom, prevMatches) => {
+    if (phaseFrom === 'qf') {
+      const sfMatches = [
+        { id: `${tournamentId}_sw_sf_1`, stage: 'swiss_ko', phase: 'sf', group: 'SF', roundLabel: 'SF1 · Ganador QF1 vs Ganador QF2', player1Id: prevMatches[0].winnerId, player2Id: prevMatches[1].winnerId, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' },
+        { id: `${tournamentId}_sw_sf_2`, stage: 'swiss_ko', phase: 'sf', group: 'SF', roundLabel: 'SF2 · Ganador QF3 vs Ganador QF4', player1Id: prevMatches[2].winnerId, player2Id: prevMatches[3].winnerId, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' },
+      ];
+      setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, ...sfMatches] } : item)));
+      setSwissStageTab('SF');
+      showToast('Semifinales del Top Cut generadas.');
+    } else if (phaseFrom === 'sf') {
+      const gf = { id: `${tournamentId}_sw_gf_1`, stage: 'swiss_ko', phase: 'gf', group: 'FINAL', roundLabel: 'GRAN FINAL · Bo3 a 5 pts', player1Id: prevMatches[0].winnerId, player2Id: prevMatches[1].winnerId, targetPoints: 5, setsToWin: 2, score1: 0, score2: 0, sets1: 0, sets2: 0, winnerId: null, status: 'pending' };
+      setTournaments((prev) => prev.map((item) => (item.id === tournamentId ? { ...item, matches: [...item.matches, gf] } : item)));
+      setSwissStageTab('FINAL');
+      showToast('¡Gran Final del Suizo generada!');
+    }
+  };
+
+  // ========================================================================
+  // MODO JUEZ
+  // ========================================================================
   const pushJudgeSnapshot = (s) => ({
     score1: s.score1,
     score2: s.score2,
@@ -1407,6 +1520,41 @@ export default function BeybladeXLeagueManager() {
 
   const handleConfirmJudgeDeckOrder = () => {
     setJudgeSession((prev) => (prev ? { ...prev, deckOrderConfirmed: true, needsReorder: false } : prev));
+  };
+
+  const handleOpenJudge = (tournamentId, matchId) => {
+    const t = tournaments.find((x) => x.id === tournamentId);
+    const m = t?.matches?.find((x) => x.id === matchId);
+    if (!t || !m) return showToast('No se encontró la partida');
+    const p1 = playersMap[m.player1Id];
+    const p2 = playersMap[m.player2Id];
+    setJudgeSession({
+      tournamentId: t.id,
+      tournamentName: t.name,
+      matchId: m.id,
+      roundLabel: m.roundLabel || 'PARTIDA',
+      isTop8: (m.setsToWin ?? 1) > 1 || m.stage === 'top8' || m.stage === 'final' || m.stage === 'rr_final' || m.stage === 'swiss_ko' || m.stage === 'double-elim',
+      p1Id: m.player1Id,
+      p2Id: m.player2Id,
+      score1: 0,
+      score2: 0,
+      sets1: 0,
+      sets2: 0,
+      fouls1: 0,
+      fouls2: 0,
+      totalFouls1: 0,
+      totalFouls2: 0,
+      finishes1: { spin: 0, over: 0, burst: 0, xtreme: 0, xzero: 0, auto: 0 },
+      finishes2: { spin: 0, over: 0, burst: 0, xtreme: 0, xzero: 0, auto: 0 },
+      deck1: (p1?.deck || DEFAULT_DECK()).map((d) => ({ ...d })),
+      deck2: (p2?.deck || DEFAULT_DECK()).map((d) => ({ ...d })),
+      deckSlotIndex: 0,
+      deckOrderConfirmed: false,
+      needsReorder: false,
+      actionLog: [],
+      winnerId: null,
+      historyStack: [],
+    });
   };
 
   const handleJudgePoint = (side, finishType) => {
@@ -1475,12 +1623,8 @@ export default function BeybladeXLeagueManager() {
 
       return {
         ...prev,
-        score1,
-        score2,
-        sets1,
-        sets2,
-        finishes1: f1,
-        finishes2: f2,
+        score1, score2, sets1, sets2,
+        finishes1: f1, finishes2: f2,
         deckSlotIndex: nextSlot,
         deckOrderConfirmed: nextConfirmed,
         needsReorder: nextNeedsReorder,
@@ -1519,10 +1663,7 @@ export default function BeybladeXLeagueManager() {
           else sets2 += 1;
           if (sets1 >= 2) winnerId = prev.p1Id;
           else if (sets2 >= 2) winnerId = prev.p2Id;
-          else {
-            score1 = 0;
-            score2 = 0;
-          }
+          else { score1 = 0; score2 = 0; }
         } else {
           winnerId = score1 >= 5 ? prev.p1Id : prev.p2Id;
         }
@@ -1577,41 +1718,11 @@ export default function BeybladeXLeagueManager() {
       prev.map((pl) => {
         if (pl.id === p1Id) {
           const isWin = winnerId === p1Id;
-          return {
-            ...pl,
-            elo: pl.elo + (isWin ? winnerDelta : loserDelta),
-            wins: pl.wins + (isWin ? 1 : 0),
-            losses: pl.losses + (isWin ? 0 : 1),
-            pf: pl.pf + score1,
-            pc: pl.pc + score2,
-            fouls: pl.fouls + totalFouls1,
-            spin: pl.spin + finishes1.spin,
-            over: pl.over + finishes1.over,
-            burst: pl.burst + finishes1.burst,
-            xtreme: pl.xtreme + finishes1.xtreme,
-            xzero: pl.xzero + finishes1.xzero,
-            auto: pl.auto + finishes1.auto,
-            beyStats: buildUpdatedBeyStats(pl.beyStats, p1Id),
-          };
+          return { ...pl, elo: pl.elo + (isWin ? winnerDelta : loserDelta), wins: pl.wins + (isWin ? 1 : 0), losses: pl.losses + (isWin ? 0 : 1), pf: pl.pf + score1, pc: pl.pc + score2, fouls: pl.fouls + totalFouls1, spin: pl.spin + finishes1.spin, over: pl.over + finishes1.over, burst: pl.burst + finishes1.burst, xtreme: pl.xtreme + finishes1.xtreme, xzero: pl.xzero + finishes1.xzero, auto: pl.auto + finishes1.auto, beyStats: buildUpdatedBeyStats(pl.beyStats, p1Id) };
         }
         if (pl.id === p2Id) {
           const isWin = winnerId === p2Id;
-          return {
-            ...pl,
-            elo: pl.elo + (isWin ? winnerDelta : loserDelta),
-            wins: pl.wins + (isWin ? 1 : 0),
-            losses: pl.losses + (isWin ? 0 : 1),
-            pf: pl.pf + score2,
-            pc: pl.pc + score1,
-            fouls: pl.fouls + totalFouls2,
-            spin: pl.spin + finishes2.spin,
-            over: pl.over + finishes2.over,
-            burst: pl.burst + finishes2.burst,
-            xtreme: pl.xtreme + finishes2.xtreme,
-            xzero: pl.xzero + finishes2.xzero,
-            auto: pl.auto + finishes2.auto,
-            beyStats: buildUpdatedBeyStats(pl.beyStats, p2Id),
-          };
+          return { ...pl, elo: pl.elo + (isWin ? winnerDelta : loserDelta), wins: pl.wins + (isWin ? 1 : 0), losses: pl.losses + (isWin ? 0 : 1), pf: pl.pf + score2, pc: pl.pc + score1, fouls: pl.fouls + totalFouls2, spin: pl.spin + finishes2.spin, over: pl.over + finishes2.over, burst: pl.burst + finishes2.burst, xtreme: pl.xtreme + finishes2.xtreme, xzero: pl.xzero + finishes2.xzero, auto: pl.auto + finishes2.auto, beyStats: buildUpdatedBeyStats(pl.beyStats, p2Id) };
         }
         return pl;
       })
@@ -1651,14 +1762,8 @@ export default function BeybladeXLeagueManager() {
   }, [players, raffleSelectedIds, raffleGuests]);
 
   const stopRaffleLoop = () => {
-    if (raffleSimRef.current.rafId) {
-      cancelAnimationFrame(raffleSimRef.current.rafId);
-      raffleSimRef.current.rafId = null;
-    }
-    if (raceSimRef.current.rafId) {
-      cancelAnimationFrame(raceSimRef.current.rafId);
-      raceSimRef.current.rafId = null;
-    }
+    if (raffleSimRef.current.rafId) { cancelAnimationFrame(raffleSimRef.current.rafId); raffleSimRef.current.rafId = null; }
+    if (raceSimRef.current.rafId) { cancelAnimationFrame(raceSimRef.current.rafId); raceSimRef.current.rafId = null; }
   };
 
   const toggleRafflePause = () => {
@@ -1693,37 +1798,15 @@ export default function BeybladeXLeagueManager() {
     const palette = ['#FF1E42', '#00F5FF', '#FFE600', '#FF2A9D', '#7CFF00', '#A855F7', '#F97316', '#38BDF8'];
 
     const racers = allRaffleParticipants.map((p, i) => ({
-      id: p.id,
-      name: p.name,
+      id: p.id, name: p.name,
       x: trackLeft + 40 + ((i % 6) / 5) * (trackRight - trackLeft - 80),
       y: 80 + Math.floor(i / 6) * 38,
-      vx: (Math.random() - 0.5) * 60,
-      vy: 420,
-      r: 14,
-      hp: 320,
-      maxHp: 320,
-      boost: 100,
-      boosting: false,
-      alive: true,
-      spin: 0,
+      vx: (Math.random() - 0.5) * 60, vy: 420,
+      r: 14, hp: 320, maxHp: 320, alive: true, spin: 0,
       color: palette[i % palette.length],
     }));
 
-    raceSimRef.current = {
-      racers,
-      meteors: [],
-      boss: null,
-      borzdran: null,
-      bullets: [],
-      sparks: [],
-      floatingTexts: [],
-      rafId: null,
-      lastTime: performance.now(),
-      elapsed: 0,
-      paused: false,
-      cameraY: 0,
-      finishY,
-    };
+    raceSimRef.current = { racers, meteors: [], boss: null, borzdran: null, bullets: [], sparks: [], floatingTexts: [], rafId: null, lastTime: performance.now(), elapsed: 0, paused: false, cameraY: 0, finishY };
     setRaffleAliveCount(racers.length);
 
     const spawnRaceSparks = (x, y, color, count = 8) => {
@@ -1747,38 +1830,23 @@ export default function BeybladeXLeagueManager() {
         sim.elapsed += dt;
         const alive = sim.racers.filter((r) => r.alive);
 
-        // Meteoritos cayendo
         if (Math.random() < 0.09 && alive.length > 0) {
-          sim.meteors.push({
-            x: trackLeft + 24 + Math.random() * (trackRight - trackLeft - 48),
-            y: sim.cameraY - 30,
-            vy: 300 + Math.random() * 180,
-            r: 12 + Math.random() * 10,
-            life: 3.5,
-          });
+          sim.meteors.push({ x: trackLeft + 24 + Math.random() * (trackRight - trackLeft - 48), y: sim.cameraY - 30, vy: 300 + Math.random() * 180, r: 12 + Math.random() * 10, life: 3.5 });
         }
         sim.meteors = sim.meteors.filter((m) => m.life > 0 && m.y < sim.cameraY + H + 80);
         sim.meteors.forEach((m) => {
-          m.y += m.vy * dt;
-          m.life -= dt;
+          m.y += m.vy * dt; m.life -= dt;
           alive.forEach((r) => {
             if (Math.hypot(r.x - m.x, r.y - m.y) < r.r + m.r) {
-              r.hp -= 45;
-              r.vy = Math.max(240, r.vy - 90);
-              m.life = 0;
+              r.hp -= 45; r.vy = Math.max(240, r.vy - 90); m.life = 0;
               spawnRaceSparks(r.x, r.y, '#F97316', 10);
               sim.floatingTexts.push({ x: r.x, y: r.y - 16, text: '-45', color: '#F97316', life: 0.7 });
               if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.85, true);
-              if (r.hp <= 0) {
-                r.alive = false;
-                setRaffleLastElim(`Meteorito sacó a ${r.name}`);
-                if (!raffleMutedRef.current) getRaffleAudio().playKnockout();
-              }
+              if (r.hp <= 0) { r.alive = false; setRaffleLastElim(`Meteorito sacó a ${r.name}`); if (!raffleMutedRef.current) getRaffleAudio().playKnockout(); }
             }
           });
         });
 
-        // Jefe GAMA
         if (!sim.boss && sim.elapsed >= 10 && alive.length > 0) {
           sim.boss = { x: W / 2, y: Math.max(60, sim.cameraY + 80), vx: 135, fireCooldown: 0.45 };
           if (!raffleMutedRef.current) getRaffleAudio().playPirateArrg();
@@ -1791,53 +1859,37 @@ export default function BeybladeXLeagueManager() {
           sim.boss.fireCooldown -= dt;
           if (sim.boss.fireCooldown <= 0) {
             const tgt = alive[Math.floor(Math.random() * alive.length)];
-            const dx = tgt.x - sim.boss.x;
-            const dy = tgt.y - sim.boss.y;
-            const d = Math.hypot(dx, dy) || 1;
+            const dx = tgt.x - sim.boss.x; const dy = tgt.y - sim.boss.y; const d = Math.hypot(dx, dy) || 1;
             sim.boss.fireCooldown = 0.52;
             sim.bullets.push({ x: sim.boss.x, y: sim.boss.y + 20, vx: (dx / d) * 580, vy: (dy / d) * 580, life: 1.6 });
           }
         }
 
-        // Borzdran persiguiendo desde atrás
         if (!sim.borzdran && sim.elapsed >= 16 && alive.length > 0) {
-          sim.borzdran = { x: W / 2, y: sim.cameraY + H - 30, vx: 0 };
+          sim.borzdran = { x: W / 2, y: sim.cameraY + H - 30 };
           setRaffleLastElim('¡BORZDRAN EN PERSECUCIÓN!');
         }
         if (sim.borzdran && alive.length > 0) {
           const target = alive.reduce((prev, cur) => (cur.y < prev.y ? cur : prev), alive[0]);
-          const dx = target.x - sim.borzdran.x;
-          sim.borzdran.x += dx * Math.min(1, dt * 3.2);
+          sim.borzdran.x += (target.x - sim.borzdran.x) * Math.min(1, dt * 3.2);
           sim.borzdran.y = sim.cameraY + H - 38;
           alive.forEach((r) => {
             if (Math.hypot(r.x - sim.borzdran.x, r.y - sim.borzdran.y) < r.r + 22) {
               r.hp -= 120 * dt;
               if (Math.random() < 0.25) spawnRaceSparks(r.x, r.y, '#00F5FF', 4);
-              if (r.hp <= 0) {
-                r.alive = false;
-                setRaffleLastElim(`Borzdran alcanzó a ${r.name}`);
-                if (!raffleMutedRef.current) getRaffleAudio().playKnockout();
-              }
+              if (r.hp <= 0) { r.alive = false; setRaffleLastElim(`Borzdran alcanzó a ${r.name}`); if (!raffleMutedRef.current) getRaffleAudio().playKnockout(); }
             }
           });
         }
 
         sim.bullets = sim.bullets.filter((b) => b.life > 0);
         sim.bullets.forEach((b) => {
-          b.x += b.vx * dt;
-          b.y += b.vy * dt;
-          b.life -= dt;
+          b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
           alive.forEach((r) => {
             if (Math.hypot(r.x - b.x, r.y - b.y) < r.r + 6) {
-              r.hp -= 35;
-              b.life = 0;
-              spawnRaceSparks(r.x, r.y, '#FFE600', 7);
+              r.hp -= 35; b.life = 0; spawnRaceSparks(r.x, r.y, '#FFE600', 7);
               if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.7, true);
-              if (r.hp <= 0) {
-                r.alive = false;
-                setRaffleLastElim(`GAMA eliminó a ${r.name}`);
-                if (!raffleMutedRef.current) getRaffleAudio().playKnockout();
-              }
+              if (r.hp <= 0) { r.alive = false; setRaffleLastElim(`GAMA eliminó a ${r.name}`); if (!raffleMutedRef.current) getRaffleAudio().playKnockout(); }
             }
           });
         });
@@ -1849,11 +1901,9 @@ export default function BeybladeXLeagueManager() {
 
         let winner = null;
         alive.forEach((r) => {
-          r.vx += (Math.random() - 0.5) * 190 * dt;
-          r.vx *= 0.96;
+          r.vx += (Math.random() - 0.5) * 190 * dt; r.vx *= 0.96;
           r.x = Math.max(trackLeft + r.r, Math.min(trackRight - r.r, r.x + r.vx * dt));
-          r.y += (r.vy + (Math.random() - 0.45) * 85) * dt;
-          r.spin += dt * 30;
+          r.y += (r.vy + (Math.random() - 0.45) * 85) * dt; r.spin += dt * 30;
           if (r.y >= sim.finishY && !winner) winner = r;
         });
 
@@ -1865,8 +1915,7 @@ export default function BeybladeXLeagueManager() {
         setRaffleElapsed(Math.floor(sim.elapsed));
         setRaffleAliveCount(nowAlive.length);
         if (winner || nowAlive.length <= 1) {
-          stopRaffleLoop();
-          setRaffleRunning(false);
+          stopRaffleLoop(); setRaffleRunning(false);
           setRaffleWinner((winner || nowAlive[0])?.name || 'Empate');
           if (!raffleMutedRef.current) getRaffleAudio().playVictory();
           return;
@@ -1874,113 +1923,46 @@ export default function BeybladeXLeagueManager() {
       }
 
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = '#050609';
-      ctx.fillRect(0, 0, W, H);
-      ctx.save();
-      ctx.translate(0, -sim.cameraY);
-      ctx.fillStyle = '#090b10';
-      ctx.fillRect(trackLeft, sim.cameraY - 40, trackRight - trackLeft, H + 80);
+      ctx.fillStyle = '#050609'; ctx.fillRect(0, 0, W, H);
+      ctx.save(); ctx.translate(0, -sim.cameraY);
+      ctx.fillStyle = '#090b10'; ctx.fillRect(trackLeft, sim.cameraY - 40, trackRight - trackLeft, H + 80);
 
-      // Líneas de velocidad en movimiento
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      ctx.lineWidth = 2;
-      const lineOffset = (sim.cameraY % 120);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 2;
+      const lineOffset = sim.cameraY % 120;
       for (let ly = sim.cameraY - lineOffset; ly < sim.cameraY + H + 120; ly += 60) {
-        ctx.beginPath();
-        ctx.moveTo(W / 2, ly);
-        ctx.lineTo(W / 2, ly + 28);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(W / 2, ly); ctx.lineTo(W / 2, ly + 28); ctx.stroke();
       }
-
-      ctx.strokeStyle = theme.accentHex;
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = theme.accentHex; ctx.lineWidth = 3;
       ctx.strokeRect(trackLeft, sim.cameraY - 20, trackRight - trackLeft, H + 40);
 
-      // Meteoritos
       sim.meteors.forEach((m) => {
-        ctx.fillStyle = '#7c2d12';
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        ctx.fillStyle = '#7c2d12'; ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       });
-
-      // Racers
       sim.racers.forEach((r) => {
         if (!r.alive || r.y < sim.cameraY - 40 || r.y > sim.cameraY + H + 40) return;
-        ctx.save();
-        ctx.translate(r.x, r.y);
-        ctx.rotate(r.spin);
-        ctx.fillStyle = r.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, r.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(-r.r + 3, 0);
-        ctx.lineTo(r.r - 3, 0);
-        ctx.stroke();
+        ctx.save(); ctx.translate(r.x, r.y); ctx.rotate(r.spin);
+        ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(0, 0, r.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-r.r + 3, 0); ctx.lineTo(r.r - 3, 0); ctx.stroke();
         ctx.restore();
-        ctx.font = 'bold 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#FFFFFF';
         ctx.fillText(r.name, r.x, r.y - r.r - 6);
       });
-
-      sim.bullets.forEach((b) => {
-        ctx.fillStyle = '#FFE600';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      sim.sparks.forEach((s) => {
-        ctx.globalAlpha = Math.max(0, s.life * 2);
-        ctx.fillStyle = s.color;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      });
+      sim.bullets.forEach((b) => { ctx.fillStyle = '#FFE600'; ctx.beginPath(); ctx.arc(b.x, b.y, 4.5, 0, Math.PI * 2); ctx.fill(); });
+      sim.sparks.forEach((s) => { ctx.globalAlpha = Math.max(0, s.life * 2); ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2); ctx.fill(); });
       ctx.globalAlpha = 1;
-
-      sim.floatingTexts.forEach((ft) => {
-        ctx.font = '900 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, ft.x, ft.y);
-      });
+      sim.floatingTexts.forEach((ft) => { ctx.font = '900 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y); });
 
       if (sim.boss) {
-        ctx.fillStyle = '#18181b';
-        ctx.strokeStyle = theme.accentHex;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(sim.boss.x, sim.boss.y, 19, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = '900 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FFE600';
-        ctx.fillText('GAMA', sim.boss.x, sim.boss.y - 25);
+        ctx.fillStyle = '#18181b'; ctx.strokeStyle = theme.accentHex; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(sim.boss.x, sim.boss.y, 19, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.font = '900 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#FFE600'; ctx.fillText('GAMA', sim.boss.x, sim.boss.y - 25);
       }
-
       if (sim.borzdran) {
-        ctx.fillStyle = '#0f172a';
-        ctx.strokeStyle = '#00F5FF';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(sim.borzdran.x, sim.borzdran.y, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = '900 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#00F5FF';
-        ctx.fillText('BORZDRAN', sim.borzdran.x, sim.borzdran.y - 27);
+        ctx.fillStyle = '#0f172a'; ctx.strokeStyle = '#00F5FF'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(sim.borzdran.x, sim.borzdran.y, 22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.font = '900 10px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#00F5FF'; ctx.fillText('BORZDRAN', sim.borzdran.x, sim.borzdran.y - 27);
       }
-
       ctx.restore();
       sim.rafId = requestAnimationFrame(step);
     };
@@ -2004,14 +1986,12 @@ export default function BeybladeXLeagueManager() {
     const count = allRaffleParticipants.length;
     const palette = ['#FF1E42', '#00F5FF', '#FFE600', '#FF2A9D', '#7CFF00', '#A855F7', '#F97316', '#38BDF8'];
 
-    // 5x más rápidos con barrita de turbo (mínimo 10% para activar ataque) y estelas
     const tops = allRaffleParticipants.map((p, i) => {
       const angle = (i / count) * Math.PI * 2;
       const dist = stadiumR * 0.56;
       const velAngle = angle + Math.PI / 2;
       return {
-        id: p.id,
-        name: p.name,
+        id: p.id, name: p.name,
         x: center + Math.cos(angle) * dist,
         y: center + Math.sin(angle) * dist,
         vx: Math.cos(velAngle) * 14.5,
@@ -2019,34 +1999,15 @@ export default function BeybladeXLeagueManager() {
         r: count > 14 ? 14 : 17,
         spinAngle: Math.random() * Math.PI * 2,
         color: palette[i % palette.length],
-        hp: 1000,
-        maxHp: 1000,
+        hp: 1000, maxHp: 1000,
         turbo: 25 + Math.random() * 45,
-        boosting: false,
-        boostTimer: 0,
-        onRailTimer: 0,
-        railDir: 1,
-        beastBuff: 0,
-        trail: [],
-        alive: true,
+        boosting: false, boostTimer: 0,
+        onRailTimer: 0, railDir: 1,
+        beastBuff: 0, trail: [], alive: true,
       };
     });
 
-    raffleSimRef.current = {
-      tops,
-      sparks: [],
-      shockwaves: [],
-      floatingTexts: [],
-      beastActive: false,
-      beastTimer: 0,
-      beastColor: '#FF2D46',
-      beastOwnerId: null,
-      shake: 0,
-      rafId: null,
-      lastTime: performance.now(),
-      elapsed: 0,
-      paused: false,
-    };
+    raffleSimRef.current = { tops, sparks: [], shockwaves: [], floatingTexts: [], beastActive: false, beastTimer: 0, beastColor: '#FF2D46', beastOwnerId: null, shake: 0, rafId: null, lastTime: performance.now(), elapsed: 0, paused: false };
     setRaffleAliveCount(tops.length);
 
     const addSparks = (x, y, color, n = 10) => {
@@ -2070,154 +2031,88 @@ export default function BeybladeXLeagueManager() {
         sim.elapsed += dt;
         const alive = sim.tops.filter((t) => t.alive);
 
-        // Aparición de la Bestia Bit a mitad de la batalla
         if (!sim.beastActive && sim.elapsed >= 8 && alive.length >= 2) {
           const chosen = alive[Math.floor(Math.random() * alive.length)];
-          sim.beastActive = true;
-          sim.beastTimer = 6.5;
-          sim.beastOwnerId = chosen.id;
+          sim.beastActive = true; sim.beastTimer = 6.5; sim.beastOwnerId = chosen.id;
           sim.beastColor = Math.random() < 0.5 ? '#FF2D46' : '#00F5FF';
-          chosen.beastBuff = 6.5;
-          chosen.turbo = 100;
+          chosen.beastBuff = 6.5; chosen.turbo = 100;
           sim.floatingTexts.push({ x: chosen.x, y: chosen.y - 24, text: '¡BESTIA BIT!', color: sim.beastColor, life: 1.5 });
           setRaffleLastElim(`Bestia Bit eligió a ${chosen.name}`);
           if (!raffleMutedRef.current) getRaffleAudio().playBeastRoar(sim.beastColor, 1.4);
         }
-        if (sim.beastActive) {
-          sim.beastTimer -= dt;
-          if (sim.beastTimer <= 0) sim.beastActive = false;
-        }
+        if (sim.beastActive) { sim.beastTimer -= dt; if (sim.beastTimer <= 0) sim.beastActive = false; }
 
-        // Movimiento, búsqueda activa y barrita de turbo (mínimo 10%)
         alive.forEach((a) => {
           a.turbo = Math.min(100, a.turbo + 22 * dt);
           if (a.beastBuff > 0) a.beastBuff -= dt;
           if (a.onRailTimer > 0) a.onRailTimer -= dt;
 
-          // Buscar rival más cercano para atacar
-          let target = null;
-          let minTargetDist = Infinity;
+          let target = null; let minTargetDist = Infinity;
           alive.forEach((other) => {
             if (other.id === a.id) return;
             const d = Math.hypot(other.x - a.x, other.y - a.y);
-            if (d < minTargetDist) {
-              minTargetDist = d;
-              target = other;
-            }
+            if (d < minTargetDist) { minTargetDist = d; target = other; }
           });
 
-          // Usar turbo si tiene mínimo 10%
           if (!a.boosting && a.turbo >= 10 && target && Math.random() < 0.065) {
-            a.boosting = true;
-            a.boostTimer = 0.35 + (a.turbo / 100) * 0.45;
-            const dxT = target.x - a.x;
-            const dyT = target.y - a.y;
-            const dT = Math.hypot(dxT, dyT) || 1;
-            a.vx += (dxT / dT) * 14.0;
-            a.vy += (dyT / dT) * 14.0;
+            a.boosting = true; a.boostTimer = 0.35 + (a.turbo / 100) * 0.45;
+            const dxT = target.x - a.x; const dyT = target.y - a.y; const dT = Math.hypot(dxT, dyT) || 1;
+            a.vx += (dxT / dT) * 14.0; a.vy += (dyT / dT) * 14.0;
             sim.shockwaves.push({ x: a.x, y: a.y, r: a.r, maxR: a.r + 36, life: 0.35, color: a.color });
             a.turbo = Math.max(0, a.turbo - 22);
           }
-          if (a.boosting) {
-            a.boostTimer -= dt;
-            if (a.boostTimer <= 0) a.boosting = false;
-          }
+          if (a.boosting) { a.boostTimer -= dt; if (a.boostTimer <= 0) a.boosting = false; }
 
           if (target) {
-            const dxT = target.x - a.x;
-            const dyT = target.y - a.y;
-            const dT = Math.hypot(dxT, dyT) || 1;
+            const dxT = target.x - a.x; const dyT = target.y - a.y; const dT = Math.hypot(dxT, dyT) || 1;
             const seekForce = a.boosting ? 0.55 : 0.22;
-            a.vx += (dxT / dT) * seekForce;
-            a.vy += (dyT / dT) * seekForce;
+            a.vx += (dxT / dT) * seekForce; a.vy += (dyT / dT) * seekForce;
           }
 
-          // Estela luminosa
           a.trail.push({ x: a.x, y: a.y });
           if (a.trail.length > (a.boosting || a.onRailTimer > 0 ? 12 : 6)) a.trail.shift();
 
-          a.x += a.vx;
-          a.y += a.vy;
+          a.x += a.vx; a.y += a.vy;
           a.spinAngle += a.boosting || a.onRailTimer > 0 ? 1.85 : 0.85;
           a.hp -= 14 * dt;
 
-          // Limitar velocidad máxima (x2 al recorrer el riel Xtreme Line)
           const spd = Math.hypot(a.vx, a.vy) || 1;
           const maxSpd = a.onRailTimer > 0 ? 28 : a.boosting ? 21 : 14;
-          if (spd > maxSpd) {
-            a.vx = (a.vx / spd) * maxSpd;
-            a.vy = (a.vy / spd) * maxSpd;
-          }
+          if (spd > maxSpd) { a.vx = (a.vx / spd) * maxSpd; a.vy = (a.vy / spd) * maxSpd; }
 
-          // Conexión y recorrido por la Xtreme Line (riel rojo) con x2 ATK y Velocidad
-          const dxC = a.x - center;
-          const dyC = a.y - center;
-          const distC = Math.hypot(dxC, dyC) || 1;
+          const dxC = a.x - center; const dyC = a.y - center; const distC = Math.hypot(dxC, dyC) || 1;
           if (distC > stadiumR - a.r) {
-            const nx = dxC / distC;
-            const ny = dyC / distC;
-            a.x = center + nx * (stadiumR - a.r);
-            a.y = center + ny * (stadiumR - a.r);
-
+            const nx = dxC / distC; const ny = dyC / distC;
+            a.x = center + nx * (stadiumR - a.r); a.y = center + ny * (stadiumR - a.r);
             if (a.onRailTimer <= 0) {
-              a.onRailTimer = 1.15;
-              a.boosting = true;
-              a.boostTimer = 1.15;
-              // Determinar dirección tangencial según su velocidad actual
-              const cross = nx * a.vy - ny * a.vx;
-              a.railDir = cross >= 0 ? 1 : -1;
+              a.onRailTimer = 1.15; a.boosting = true; a.boostTimer = 1.15;
+              const cross = nx * a.vy - ny * a.vx; a.railDir = cross >= 0 ? 1 : -1;
               sim.floatingTexts.push({ x: a.x, y: a.y - 20, text: 'x2 ATK!', color: '#FF1E42', life: 0.9 });
               if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.9, true);
             }
-
-            // Recorrer el riel tangencialmente a velocidad x2
-            const tx = -ny * a.railDir;
-            const ty = nx * a.railDir;
-            a.vx = tx * 26;
-            a.vy = ty * 26;
-            a.turbo = Math.min(100, a.turbo + 18);
+            const tx = -ny * a.railDir; const ty = nx * a.railDir;
+            a.vx = tx * 26; a.vy = ty * 26; a.turbo = Math.min(100, a.turbo + 18);
             addSparks(a.x, a.y, '#FF1E42', 4);
           }
 
-          if (a.hp <= 0) {
-            a.alive = false;
-            setRaffleLastElim(`${a.name} (sin estamina)`);
-            if (!raffleMutedRef.current) getRaffleAudio().playKnockout();
-          }
+          if (a.hp <= 0) { a.alive = false; setRaffleLastElim(`${a.name} (sin estamina)`); if (!raffleMutedRef.current) getRaffleAudio().playKnockout(); }
         });
 
-        // Choques directos con daño real, chispas y ondas expansivas
         for (let i = 0; i < alive.length; i++) {
           for (let j = i + 1; j < alive.length; j++) {
-            const a = alive[i];
-            const b = alive[j];
+            const a = alive[i]; const b = alive[j];
             if (!a.alive || !b.alive) continue;
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const dist = Math.hypot(dx, dy) || 1;
-            const minD = a.r + b.r;
+            const dx = b.x - a.x; const dy = b.y - a.y; const dist = Math.hypot(dx, dy) || 1; const minD = a.r + b.r;
             if (dist < minD) {
-              const nx = dx / dist;
-              const ny = dy / dist;
-              const overlap = (minD - dist) / 2;
-              a.x -= nx * overlap;
-              a.y -= ny * overlap;
-              b.x += nx * overlap;
-              b.y += ny * overlap;
+              const nx = dx / dist; const ny = dy / dist; const overlap = (minD - dist) / 2;
+              a.x -= nx * overlap; a.y -= ny * overlap; b.x += nx * overlap; b.y += ny * overlap;
               const kick = (a.boosting || b.boosting) ? 10.5 : 7.0;
-              a.vx -= nx * kick;
-              a.vy -= ny * kick;
-              b.vx += nx * kick;
-              b.vy += ny * kick;
-              a.turbo = Math.min(100, a.turbo + 10);
-              b.turbo = Math.min(100, b.turbo + 10);
-
+              a.vx -= nx * kick; a.vy -= ny * kick; b.vx += nx * kick; b.vy += ny * kick;
+              a.turbo = Math.min(100, a.turbo + 10); b.turbo = Math.min(100, b.turbo + 10);
               const dmgA = (b.boosting ? 95 : 52) * (b.beastBuff > 0 ? 1.65 : 1) * (b.onRailTimer > 0 ? 2 : 1);
               const dmgB = (a.boosting ? 95 : 52) * (a.beastBuff > 0 ? 1.65 : 1) * (a.onRailTimer > 0 ? 2 : 1);
-              a.hp -= dmgA;
-              b.hp -= dmgB;
-              const midX = (a.x + b.x) / 2;
-              const midY = (a.y + b.y) / 2;
+              a.hp -= dmgA; b.hp -= dmgB;
+              const midX = (a.x + b.x) / 2; const midY = (a.y + b.y) / 2;
               addSparks(midX, midY, '#FFE600', 12);
               sim.shockwaves.push({ x: midX, y: midY, r: 6, maxR: 48, life: 0.28, color: '#FFFFFF' });
               sim.shake = Math.min(10, (a.boosting || b.boosting) ? 8 : 4);
@@ -2248,182 +2143,83 @@ export default function BeybladeXLeagueManager() {
 
       ctx.clearRect(0, 0, size, size);
       ctx.save();
-      if (sim.shake > 0.2) {
-        ctx.translate((Math.random() - 0.5) * sim.shake, (Math.random() - 0.5) * sim.shake);
-      }
+      if (sim.shake > 0.2) ctx.translate((Math.random() - 0.5) * sim.shake, (Math.random() - 0.5) * sim.shake);
 
-      // Estadio Beyblade X oficial fiel a la foto
-      // 1) Carcasa exterior negra con 2 esquinas de salida (pockets) abajo
-      ctx.fillStyle = '#07090d';
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(center, center, stadiumR + 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.fillStyle = '#07090d'; ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(center, center, stadiumR + 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-      // Bolsillos / zonas de salida (Over / Xtreme pockets) en las esquinas inferiores
       const drawPocket = (px, py, rot) => {
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(rot);
-        ctx.fillStyle = '#030406';
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(-24, -14, 48, 28, 8);
-        ctx.fill();
-        ctx.stroke();
+        ctx.save(); ctx.translate(px, py); ctx.rotate(rot);
+        ctx.fillStyle = '#030406'; ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(-24, -14, 48, 28, 8); ctx.fill(); ctx.stroke();
         ctx.restore();
       };
       drawPocket(center - 135, center + 128, 0.72);
       drawPocket(center + 135, center + 128, -0.72);
 
-      // 2) Bowl interno con anillos curvos sutiles
       const bowlGrad = ctx.createRadialGradient(center, center, 16, center, center, stadiumR - 14);
-      bowlGrad.addColorStop(0, '#181b22');
-      bowlGrad.addColorStop(0.65, '#0d0f14');
-      bowlGrad.addColorStop(1, '#07080c');
-      ctx.fillStyle = bowlGrad;
-      ctx.beginPath();
-      ctx.arc(center, center, stadiumR - 10, 0, Math.PI * 2);
-      ctx.fill();
+      bowlGrad.addColorStop(0, '#181b22'); bowlGrad.addColorStop(0.65, '#0d0f14'); bowlGrad.addColorStop(1, '#07080c');
+      ctx.fillStyle = bowlGrad; ctx.beginPath(); ctx.arc(center, center, stadiumR - 10, 0, Math.PI * 2); ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(center, center, stadiumR * 0.56, 0.3, Math.PI - 0.3);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(center, center, stadiumR * 0.56, Math.PI + 0.3, Math.PI * 2 - 0.3);
-      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(center, center, stadiumR * 0.56, 0.3, Math.PI - 0.3); ctx.stroke();
+      ctx.beginPath(); ctx.arc(center, center, stadiumR * 0.56, Math.PI + 0.3, Math.PI * 2 - 0.3); ctx.stroke();
 
-      // 3) Riel dentado rojo (Xtreme Line) con la muesca superior hacia adentro
       const railR = stadiumR - 16;
       const railColor = sim.beastActive ? sim.beastColor : '#FF1E42';
       ctx.save();
-      ctx.strokeStyle = railColor;
-      ctx.lineWidth = 10;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.arc(center, center, railR, -Math.PI / 2 + 0.24, Math.PI * 1.5 - 0.24);
-      // Muesca superior característica hacia adentro
-      const notchAngleL = -Math.PI / 2 - 0.24;
-      const notchAngleR = -Math.PI / 2 + 0.24;
+      ctx.strokeStyle = railColor; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.arc(center, center, railR, -Math.PI / 2 + 0.24, Math.PI * 1.5 - 0.24);
+      const notchAngleL = -Math.PI / 2 - 0.24; const notchAngleR = -Math.PI / 2 + 0.24;
       ctx.moveTo(center + Math.cos(notchAngleL) * railR, center + Math.sin(notchAngleL) * railR);
       ctx.quadraticCurveTo(center, center - railR + 46, center + Math.cos(notchAngleR) * railR, center + Math.sin(notchAngleR) * railR);
       ctx.stroke();
-
-      // Dientes del riel Xtreme Line
-      ctx.strokeStyle = '#090b10';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([4, 6]);
-      ctx.beginPath();
-      ctx.arc(center, center, railR, -Math.PI / 2 + 0.24, Math.PI * 1.5 - 0.24);
-      ctx.stroke();
+      ctx.strokeStyle = '#090b10'; ctx.lineWidth = 2.5; ctx.setLineDash([4, 6]);
+      ctx.beginPath(); ctx.arc(center, center, railR, -Math.PI / 2 + 0.24, Math.PI * 1.5 - 0.24); ctx.stroke();
       ctx.restore();
 
-      // Logo sutil "BEYBLADE X" en la parte inferior del estadio
-      ctx.font = 'italic 900 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.font = 'italic 900 10px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.fillText('BEYBLADE X', center, center + stadiumR - 2);
 
-      // Ondas expansivas
       sim.shockwaves.forEach((w) => {
-        ctx.globalAlpha = Math.max(0, w.life * 2.5);
-        ctx.strokeStyle = w.color;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.globalAlpha = Math.max(0, w.life * 2.5); ctx.strokeStyle = w.color; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2); ctx.stroke();
       });
       ctx.globalAlpha = 1;
 
-      // Estelas + Beyblades + Barrita de Turbo (10% mínimo)
       remaining.forEach((t) => {
         if (t.trail.length > 1) {
           ctx.beginPath();
-          t.trail.forEach((pt, idx) => {
-            if (idx === 0) ctx.moveTo(pt.x, pt.y);
-            else ctx.lineTo(pt.x, pt.y);
-          });
+          t.trail.forEach((pt, idx) => { if (idx === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); });
           ctx.strokeStyle = t.onRailTimer > 0 ? '#FF1E42' : t.boosting ? '#FFE600' : t.color;
           ctx.globalAlpha = t.boosting || t.onRailTimer > 0 ? 0.65 : 0.25;
-          ctx.lineWidth = t.r * 0.75;
-          ctx.lineCap = 'round';
-          ctx.stroke();
-          ctx.globalAlpha = 1;
+          ctx.lineWidth = t.r * 0.75; ctx.lineCap = 'round'; ctx.stroke(); ctx.globalAlpha = 1;
         }
-
-        ctx.save();
-        ctx.translate(t.x, t.y);
-        if (t.beastBuff > 0) {
-          ctx.strokeStyle = sim.beastColor;
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, 0, t.r + 6, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+        ctx.save(); ctx.translate(t.x, t.y);
+        if (t.beastBuff > 0) { ctx.strokeStyle = sim.beastColor; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, t.r + 6, 0, Math.PI * 2); ctx.stroke(); }
         ctx.rotate(t.spinAngle);
-        ctx.fillStyle = '#090b0f';
-        ctx.strokeStyle = t.boosting ? '#FFE600' : t.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, t.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        ctx.fillStyle = '#090b0f'; ctx.strokeStyle = t.boosting ? '#FFE600' : t.color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, t.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = t.boosting ? '#FFE600' : t.color;
-        ctx.beginPath();
-        ctx.moveTo(0, -t.r + 3);
-        ctx.lineTo(5, 0);
-        ctx.lineTo(0, t.r - 3);
-        ctx.lineTo(-5, 0);
-        ctx.closePath();
-        ctx.fill();
+        ctx.beginPath(); ctx.moveTo(0, -t.r + 3); ctx.lineTo(5, 0); ctx.lineTo(0, t.r - 3); ctx.lineTo(-5, 0); ctx.closePath(); ctx.fill();
         ctx.restore();
 
-        // Nombre
-        ctx.font = 'bold 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#FFFFFF';
         ctx.fillText(t.name, t.x, t.y - t.r - 7);
 
-        // Barrita de Turbo / Aceleración debajo del nombre
-        const bw = 28;
-        const bh = 3.5;
-        const bx = t.x - bw / 2;
-        const by = t.y + t.r + 4;
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(bx, by, bw, bh);
+        const bw = 28; const bh = 3.5; const bx = t.x - bw / 2; const by = t.y + t.r + 4;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(bx, by, bw, bh);
         ctx.fillStyle = t.boosting ? '#FFE600' : t.turbo >= 10 ? '#00F5FF' : '#52525b';
         ctx.fillRect(bx, by, (bw * Math.max(0, Math.min(100, t.turbo))) / 100, bh);
       });
 
-      // Chispas
-      sim.sparks.forEach((s) => {
-        ctx.globalAlpha = Math.max(0, s.life);
-        ctx.fillStyle = s.color;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      });
+      sim.sparks.forEach((s) => { ctx.globalAlpha = Math.max(0, s.life); ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2); ctx.fill(); });
       ctx.globalAlpha = 1;
-
-      sim.floatingTexts.forEach((ft) => {
-        ctx.font = '900 13px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, ft.x, ft.y);
-      });
-
+      sim.floatingTexts.forEach((ft) => { ctx.font = '900 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y); });
       ctx.restore();
 
       if (remaining.length <= 1) {
-        stopRaffleLoop();
-        setRaffleRunning(false);
-        setRaffleFinalDuel(null);
+        stopRaffleLoop(); setRaffleRunning(false); setRaffleFinalDuel(null);
         setRaffleWinner(remaining[0]?.name || 'Empate');
         if (!raffleMutedRef.current) getRaffleAudio().playVictory();
         return;
@@ -2488,7 +2284,7 @@ export default function BeybladeXLeagueManager() {
   const activeBlader = players.find((p) => p.id === selectedBladerId) || null;
   const filteredBladers = players.filter((p) => p.name.toLowerCase().includes(bladerSearch.toLowerCase()) || (p.combo || '').toLowerCase().includes(bladerSearch.toLowerCase()));
 
-  // Datos de Dos Fases
+  // Dos Fases
   const groupKeys = useMemo(() => (activeTournament?.groups?.C && activeTournament?.groups?.D ? ['A', 'B', 'C', 'D'] : ['A', 'B']), [activeTournament]);
   const groupMatchesMap = useMemo(() => {
     const map = {};
@@ -2748,7 +2544,7 @@ export default function BeybladeXLeagueManager() {
                 </div>
               </div>
               <h2 className="relative z-10 text-[22px] sm:text-3xl font-black tracking-tight text-white whitespace-nowrap pointer-events-none">GAMA DELTA <span className={theme.accentText}>LEAGUE</span></h2>
-              <p className="relative z-10 text-xs sm:text-sm text-zinc-300 leading-relaxed pointer-events-none">Torneos Dos Fases (Grupos + Top 8 → Semifinales → Final en Bo3 a 5 pts), Modo Juez con Xtreme Zero (+3), Sorteos en vivo y Ranking de Bladers & Beyblades.</p>
+              <p className="relative z-10 text-xs sm:text-sm text-zinc-300 leading-relaxed pointer-events-none">Torneos Dos Fases, Round Robin, Doble Eliminación y Formato Suizo · Modo Juez con Xtreme Zero (+3), Sorteos en vivo y Ranking de Bladers & Beyblades.</p>
               <button type="button" onClick={() => setActiveTab('tournaments')} className={`relative z-10 py-3 px-5 rounded-xl text-sm font-black inline-flex items-center justify-center gap-2 ${theme.primaryBtn}`}>
                 <Swords className="w-4 h-4" /> Gestionar Torneos
               </button>
@@ -2879,36 +2675,8 @@ export default function BeybladeXLeagueManager() {
               </div>
               <div className={`rounded-2xl border p-5 space-y-4 ${theme.cardBg}`}><h3 className="text-sm font-black text-white">Gráfica de Estilo de Juego</h3><PlaystyleDonutChart player={activeBlader} /></div>
 
-              {/* DECK CON ESCRITURA MANUAL Y WIN RATE */}
               <div className={`rounded-2xl border p-5 space-y-4 ${theme.cardBg}`}>
                 <h3 className="text-sm font-black text-white flex items-center gap-2"><Shield className={`w-4 h-4 ${theme.accentText}`} /> Deck de Torneo (3 Beyblade X)</h3>
-                {(() => {
-                  const normalizeCombo = (b, r, bt) => `${b || ''} ${r || ''} ${bt || ''}`.trim().toLowerCase().replace(/\s+/g, ' ');
-                  const deckSlots = activeBlader.deck || DEFAULT_DECK();
-                  const personalStats = Object.values(activeBlader.beyStats || {});
-                  const globalStats = players.flatMap((p) => Object.values(p.beyStats || {}));
-                  const slotBreakdowns = deckSlots.map((slot) => {
-                    const key = normalizeCombo(slot.blade, slot.ratchet, slot.bit);
-                    const pm = personalStats.filter((st) => (st.beyLabel || '').trim().toLowerCase().replace(/\s+/g, ' ') === key);
-                    const pool = pm.length ? pm : globalStats.filter((st) => (st.beyLabel || '').trim().toLowerCase().replace(/\s+/g, ' ') === key);
-                    const wins = pool.reduce((a, s) => a + (s.wins || 0), 0);
-                    const losses = pool.reduce((a, s) => a + (s.losses || 0), 0);
-                    const total = wins + losses;
-                    return { wins, losses, total, winRate: total > 0 ? Math.round((wins / total) * 100) : null };
-                  });
-                  const withData = slotBreakdowns.filter((s) => s.winRate !== null);
-                  const prob = withData.length ? Math.round(withData.reduce((a, s) => a + s.winRate, 0) / withData.length) : null;
-                  const probColor = prob === null ? '#71717a' : prob >= 65 ? '#22C55E' : prob >= 45 ? '#F59E0B' : '#EF4444';
-                  return (
-                    <div className="rounded-2xl bg-[#07080b] border border-white/10 p-3.5 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <p className="text-[10px] font-black uppercase text-zinc-400">Probabilidad de Victoria con este Deck</p>
-                        <span className="text-xl font-black" style={{ color: probColor }}>{prob !== null ? `${prob}%` : '—'}</span>
-                      </div>
-                      <div className="w-full h-2.5 rounded-full bg-zinc-900 overflow-hidden"><div className="h-full rounded-full transition-all" style={{ width: `${prob ?? 0}%`, backgroundColor: probColor }} /></div>
-                    </div>
-                  );
-                })()}
                 <div className="space-y-3">
                   {(activeBlader.deck || DEFAULT_DECK()).map((slot, idx) => (
                     <div key={idx} className="rounded-2xl bg-[#07080b] border border-white/[0.06] p-3.5 space-y-2">
@@ -2939,11 +2707,11 @@ export default function BeybladeXLeagueManager() {
               <input value={tournamentName} onChange={(e) => setTournamentName(e.target.value)} disabled={!isJudgeOrAdmin} placeholder="Nombre del Torneo" className="w-full px-3 py-2.5 rounded-xl bg-[#07080b] border border-white/10 text-xs text-white disabled:opacity-50" />
               <select value={tournamentFormat} onChange={(e) => setTournamentFormat(e.target.value)} disabled={!isJudgeOrAdmin} className="w-full px-3 py-2.5 rounded-xl bg-[#07080b] border border-white/10 text-xs text-white disabled:opacity-50">
                 <option value="two-stage">Dos Fases (Grupos + Top 8 → Semifinales → Final Bo3)</option>
-                <option value="round-robin">Round Robin</option>
+                <option value="round-robin">Round Robin (+ Final Bo3 Top 2)</option>
                 <option value="ko">Eliminación Directa</option>
-                <option value="double-elim">Doble Eliminación (Winners + Losers)</option>
+                <option value="double-elim">Doble Eliminación (2 vidas · Bo3)</option>
+                <option value="swiss">Formato Suizo (Rondas + Corte Top 4 / Top 8 Bo3)</option>
               </select>
-              <p className="text-[10px] text-zinc-400">Dos Fases: mín. 12 jugadores · 2 grupos (12–28) o 4 grupos (+28) · Top 8 → Semifinales → Final en Bo3 a 5 pts</p>
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[11px] font-bold text-zinc-400">Participantes ({tournamentSelectedIds.filter((id) => playersMap[id]).length}/{players.length})</label>
@@ -2981,6 +2749,7 @@ export default function BeybladeXLeagueManager() {
               </div>
             )}
 
+            {/* DOS FASES */}
             {activeTournament && activeTournament.format === 'two-stage' && (
               <div className="space-y-4">
                 <div className={`rounded-2xl border p-4 space-y-3 ${theme.cardBg}`}>
@@ -2990,24 +2759,11 @@ export default function BeybladeXLeagueManager() {
                       <p className="text-[11px] text-zinc-400">{activeTournament.matches.length} partidas programadas</p>
                     </div>
                     {!hasTop8Generated && (
-                      <button
-                        type="button"
-                        disabled={!phase1Complete}
-                        onClick={() => handleAdvanceToTop8(
-                          activeTournament.id,
-                          (standingsMap.A || []).slice(0, groupKeys.length === 4 ? 2 : 4).map((x) => x.id),
-                          (standingsMap.B || []).slice(0, groupKeys.length === 4 ? 2 : 4).map((x) => x.id),
-                          (standingsMap.C || []).slice(0, 2).map((x) => x.id),
-                          (standingsMap.D || []).slice(0, 2).map((x) => x.id)
-                        )}
-                        className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 ${phase1Complete ? theme.primaryBtn : 'bg-zinc-900 border border-white/10 text-zinc-500 cursor-not-allowed'}`}
-                      >
+                      <button type="button" disabled={!phase1Complete} onClick={() => handleAdvanceToTop8(activeTournament.id, (standingsMap.A || []).slice(0, groupKeys.length === 4 ? 2 : 4).map((x) => x.id), (standingsMap.B || []).slice(0, groupKeys.length === 4 ? 2 : 4).map((x) => x.id), (standingsMap.C || []).slice(0, 2).map((x) => x.id), (standingsMap.D || []).slice(0, 2).map((x) => x.id))} className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 ${phase1Complete ? theme.primaryBtn : 'bg-zinc-900 border border-white/10 text-zinc-500 cursor-not-allowed'}`}>
                         {phase1Complete ? <><Unlock className="w-3.5 h-3.5" /> Generar Top 8 <ArrowRight className="w-3.5 h-3.5" /></> : <><Lock className="w-3.5 h-3.5" /> Faltan {totalPendingPhase1}</>}
                       </button>
                     )}
                   </div>
-
-                  {/* PESTAÑAS SEPARADAS: GRUPOS + TOP 8 + SEMIFINALES + FINAL */}
                   <div className="flex flex-wrap gap-2">
                     {groupKeys.map((g) => (
                       <button key={g} type="button" onClick={() => setTournamentStageTab(g)} className={`flex-1 min-w-[74px] py-2 px-2 rounded-xl border text-center ${tournamentStageTab === g ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}>
@@ -3026,7 +2782,6 @@ export default function BeybladeXLeagueManager() {
                     </button>
                   </div>
                 </div>
-
                 {tournamentChampion && (
                   <div className="rounded-3xl border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 p-5 text-center space-y-1">
                     <Crown className="w-8 h-8 text-amber-400 mx-auto" />
@@ -3034,7 +2789,6 @@ export default function BeybladeXLeagueManager() {
                     <p className="text-2xl font-black text-white">{tournamentChampion.name}</p>
                   </div>
                 )}
-
                 {groupKeys.includes(tournamentStageTab) && (
                   <div className="space-y-4">
                     <div className={`rounded-2xl border overflow-hidden ${theme.cardBg}`}>
@@ -3077,16 +2831,11 @@ export default function BeybladeXLeagueManager() {
                     </div>
                   </div>
                 )}
-
                 {tournamentStageTab === 'TOP8' && (
                   <div className="space-y-3">
                     {qfMatches.map((m) => (
                       <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
-                          <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
-                          <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p>
-                        </div>
+                        <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
                         {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
                       </div>
                     ))}
@@ -3095,16 +2844,11 @@ export default function BeybladeXLeagueManager() {
                     )}
                   </div>
                 )}
-
                 {tournamentStageTab === 'SF' && (
                   <div className="space-y-3">
                     {sfMatches.map((m) => (
                       <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
-                          <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
-                          <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p>
-                        </div>
+                        <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
                         {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
                       </div>
                     ))}
@@ -3113,16 +2857,11 @@ export default function BeybladeXLeagueManager() {
                     )}
                   </div>
                 )}
-
                 {tournamentStageTab === 'GF' && (
                   <div className="space-y-3">
                     {gfMatches.map((m) => (
                       <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
-                          <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
-                          <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p>
-                        </div>
+                        <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
                         {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
                       </div>
                     ))}
@@ -3131,142 +2870,225 @@ export default function BeybladeXLeagueManager() {
               </div>
             )}
 
-            {activeTournament && activeTournament.format !== 'two-stage' && (
-              <div className="space-y-2.5">
-                {activeTournament.format === 'round-robin' && (() => {
-                  const rrMatches = activeTournament.matches.filter((m) => m.stage === 'rr' || m.group === 'RR');
-                  const rrFinalMatches = activeTournament.matches.filter((m) => m.stage === 'rr_final' || m.group === 'FINAL');
-                  const rrPlayerIds = Array.from(new Set(rrMatches.flatMap((m) => [m.player1Id, m.player2Id]).filter(Boolean)));
-                  const rrStandings = computeGroupStandings(rrPlayerIds, rrMatches, playersMap);
-                  const rrPendingCount = rrMatches.filter((m) => m.status !== 'completed').length;
-                  const rrComplete = rrMatches.length > 0 && rrPendingCount === 0;
-                  const rrChampion = rrFinalMatches[0]?.status === 'completed' && rrFinalMatches[0]?.winnerId ? playersMap[rrFinalMatches[0].winnerId] : null;
-                  const showFinalTab = rrStageTab === 'FINAL' && rrComplete;
+            {/* ROUND ROBIN */}
+            {activeTournament && activeTournament.format === 'round-robin' && (() => {
+              const rrMatches = activeTournament.matches.filter((m) => m.stage === 'rr' || m.group === 'RR');
+              const rrFinalMatches = activeTournament.matches.filter((m) => m.stage === 'rr_final' || m.group === 'FINAL');
+              const rrPlayerIds = Array.from(new Set(rrMatches.flatMap((m) => [m.player1Id, m.player2Id]).filter(Boolean)));
+              const rrStandings = computeGroupStandings(rrPlayerIds, rrMatches, playersMap);
+              const rrPendingCount = rrMatches.filter((m) => m.status !== 'completed').length;
+              const rrComplete = rrMatches.length > 0 && rrPendingCount === 0;
+              const rrChampion = rrFinalMatches[0]?.status === 'completed' && rrFinalMatches[0]?.winnerId ? playersMap[rrFinalMatches[0].winnerId] : null;
+              const showFinalTab = rrStageTab === 'FINAL' && rrComplete;
 
-                  return (
+              return (
+                <div className="space-y-3">
+                  <div className={`rounded-2xl border p-3 flex flex-wrap gap-2 ${theme.cardBg}`}>
+                    <button type="button" onClick={() => setRrStageTab('RR')} className={`flex-1 min-w-[110px] py-2 px-3 rounded-xl border text-center ${!showFinalTab ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}>
+                      <p className="text-xs font-black">Round Robin</p><p className="text-[9px]">{rrPendingCount} pend.</p>
+                    </button>
+                    <button type="button" disabled={!rrComplete} onClick={() => setRrStageTab('FINAL')} className={`flex-1 min-w-[110px] py-2 px-3 rounded-xl border text-center ${!rrComplete ? 'bg-[#07080b] border-white/5 text-zinc-600 cursor-not-allowed' : showFinalTab ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}>
+                      <p className="text-xs font-black inline-flex items-center justify-center gap-1">{rrComplete ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />} Final</p>
+                      <p className="text-[9px]">{rrComplete ? 'Desbloqueada · Bo3' : `Faltan ${rrPendingCount}`}</p>
+                    </button>
+                  </div>
+                  {!showFinalTab ? (
                     <div className="space-y-3">
-                      <div className={`rounded-2xl border p-3 flex flex-wrap gap-2 ${theme.cardBg}`}>
-                        <button
-                          type="button"
-                          onClick={() => setRrStageTab('RR')}
-                          className={`flex-1 min-w-[110px] py-2 px-3 rounded-xl border text-center ${!showFinalTab ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}
-                        >
-                          <p className="text-xs font-black">Round Robin</p>
-                          <p className="text-[9px]">{rrPendingCount} pend.</p>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!rrComplete}
-                          onClick={() => setRrStageTab('FINAL')}
-                          className={`flex-1 min-w-[110px] py-2 px-3 rounded-xl border text-center ${!rrComplete ? 'bg-[#07080b] border-white/5 text-zinc-600 cursor-not-allowed' : showFinalTab ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}
-                        >
-                          <p className="text-xs font-black inline-flex items-center justify-center gap-1">
-                            {rrComplete ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />} Final
-                          </p>
-                          <p className="text-[9px]">{rrComplete ? 'Desbloqueada · Bo3' : `Faltan ${rrPendingCount}`}</p>
-                        </button>
+                      <div className={`rounded-2xl border overflow-hidden ${theme.cardBg}`}>
+                        <div className="px-4 py-2.5 border-b border-white/[0.08] flex items-center justify-between"><h4 className="text-xs font-black text-white">Posiciones · Round Robin</h4><span className="text-[10px] font-black text-emerald-400 uppercase">Top 2 clasifican</span></div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-[11px] text-left">
+                            <thead className="bg-black/50 text-zinc-400 uppercase text-[10px]"><tr><th className="py-2 px-3">#</th><th className="py-2 px-3">Blader</th><th className="py-2 px-2 text-center">PJ</th><th className="py-2 px-2 text-center">V</th><th className="py-2 px-2 text-center">D</th><th className="py-2 px-2 text-center">PF</th><th className="py-2 px-2 text-center">Dif</th></tr></thead>
+                            <tbody className="divide-y divide-white/[0.05]">
+                              {rrStandings.map((row, idx) => (
+                                <tr key={row.id} className={idx < 2 ? 'bg-emerald-500/[0.05]' : ''}>
+                                  <td className="py-2 px-3 font-black">{idx + 1}</td><td className="py-2 px-3 font-bold text-white">{row.name}</td><td className="py-2 px-2 text-center text-zinc-400">{row.pj}</td><td className="py-2 px-2 text-center font-black text-emerald-400">{row.wins}</td><td className="py-2 px-2 text-center text-rose-400">{row.losses}</td><td className="py-2 px-2 text-center">{row.pf}</td><td className="py-2 px-2 text-center font-bold">{row.diff > 0 ? `+${row.diff}` : row.diff}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
-
-                      {!showFinalTab ? (
-                        <div className="space-y-3">
-                          <div className={`rounded-2xl border overflow-hidden ${theme.cardBg}`}>
-                            <div className="px-4 py-2.5 border-b border-white/[0.08] flex items-center justify-between">
-                              <h4 className="text-xs font-black text-white">Posiciones · Round Robin</h4>
-                              <span className="text-[10px] font-black text-emerald-400 uppercase">Top 2 clasifican</span>
-                            </div>
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-[11px] text-left">
-                                <thead className="bg-black/50 text-zinc-400 uppercase text-[10px]">
-                                  <tr>
-                                    <th className="py-2 px-3">#</th>
-                                    <th className="py-2 px-3">Blader</th>
-                                    <th className="py-2 px-2 text-center">PJ</th>
-                                    <th className="py-2 px-2 text-center">V</th>
-                                    <th className="py-2 px-2 text-center">D</th>
-                                    <th className="py-2 px-2 text-center">PF</th>
-                                    <th className="py-2 px-2 text-center">Dif</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-white/[0.05]">
-                                  {rrStandings.map((row, idx) => (
-                                    <tr key={row.id} className={idx < 2 ? 'bg-emerald-500/[0.05]' : ''}>
-                                      <td className="py-2 px-3 font-black">{idx + 1}</td>
-                                      <td className="py-2 px-3 font-bold text-white">{row.name}</td>
-                                      <td className="py-2 px-2 text-center text-zinc-400">{row.pj}</td>
-                                      <td className="py-2 px-2 text-center font-black text-emerald-400">{row.wins}</td>
-                                      <td className="py-2 px-2 text-center text-rose-400">{row.losses}</td>
-                                      <td className="py-2 px-2 text-center">{row.pf}</td>
-                                      <td className="py-2 px-2 text-center font-bold">{row.diff > 0 ? `+${row.diff}` : row.diff}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
+                      <div className="space-y-2.5">
+                        {rrMatches.map((m) => (
+                          <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                            <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: ${m.score1} - ${m.score2} pts` : 'Pendiente'}</p></div>
+                            {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
                           </div>
-
-                          <div className="space-y-2.5">
-                            {rrMatches.map((m) => (
-                              <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
-                                <div className="min-w-0">
-                                  <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
-                                  <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
-                                  <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: ${m.score1} - ${m.score2} pts` : 'Pendiente'}</p>
-                                </div>
-                                {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {rrChampion && (
-                            <div className="rounded-3xl border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 p-5 text-center space-y-1">
-                              <Crown className="w-8 h-8 text-amber-400 mx-auto" />
-                              <p className="text-[10px] font-black uppercase tracking-widest text-amber-300">Campeón del Torneo</p>
-                              <p className="text-2xl font-black text-white">{rrChampion.name}</p>
-                            </div>
-                          )}
-
-                          {rrFinalMatches.length === 0 ? (
-                            <div className={`rounded-2xl border p-5 text-center space-y-3 ${theme.cardBg}`}>
-                              <Crown className="w-8 h-8 text-amber-400 mx-auto" />
-                              <p className="text-xs font-black uppercase text-amber-400">Finalists · Top 2 del Round Robin</p>
-                              <p className="text-base font-black text-white">
-                                1º {rrStandings[0]?.name || '—'} vs 2º {rrStandings[1]?.name || '—'}
-                              </p>
-                              <p className="text-[11px] text-zinc-400">Lucharán por el primer lugar en formato Bo3 a 5 puntos.</p>
-                              <button
-                                type="button"
-                                onClick={() => handleGenerateRRFinal(activeTournament.id, rrStandings[0]?.id, rrStandings[1]?.id)}
-                                className={`w-full py-3 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 ${theme.primaryBtn}`}
-                              >
-                                <Swords className="w-4 h-4" /> Generar Final (Bo3 a 5 pts)
-                              </button>
-                            </div>
-                          ) : (
-                            rrFinalMatches.map((m) => (
-                              <div key={m.id} className={`rounded-2xl border p-4 flex items-center justify-between gap-2 ${theme.cardBg}`}>
-                                <div className="min-w-0">
-                                  <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
-                                  <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
-                                  <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p>
-                                </div>
-                                {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
-                              </div>
-                            ))
-                          )}
-                        </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {rrChampion && (
+                        <div className="rounded-3xl border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 p-5 text-center space-y-1"><Crown className="w-8 h-8 text-amber-400 mx-auto" /><p className="text-[10px] font-black uppercase tracking-widest text-amber-300">Campeón del Torneo</p><p className="text-2xl font-black text-white">{rrChampion.name}</p></div>
                       )}
+                      {rrFinalMatches.length === 0 ? (
+                        <div className={`rounded-2xl border p-5 text-center space-y-3 ${theme.cardBg}`}>
+                          <Crown className="w-8 h-8 text-amber-400 mx-auto" />
+                          <p className="text-xs font-black uppercase text-amber-400">Finalistas · Top 2 del Round Robin</p>
+                          <p className="text-base font-black text-white">1º {rrStandings[0]?.name || '—'} vs 2º {rrStandings[1]?.name || '—'}</p>
+                          <button type="button" onClick={() => handleGenerateRRFinal(activeTournament.id, rrStandings[0]?.id, rrStandings[1]?.id)} className={`w-full py-3 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 ${theme.primaryBtn}`}><Swords className="w-4 h-4" /> Generar Final (Bo3 a 5 pts)</button>
+                        </div>
+                      ) : rrFinalMatches.map((m) => (
+                        <div key={m.id} className={`rounded-2xl border p-4 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                          <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
+                          {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* FORMATO SUIZO */}
+            {activeTournament && activeTournament.format === 'swiss' && (() => {
+              const swissMatches = activeTournament.matches.filter((m) => m.stage === 'swiss');
+              const koMatches = activeTournament.matches.filter((m) => m.stage === 'swiss_ko');
+              const swissPlayerIds = activeTournament.swissPlayers || Array.from(new Set(swissMatches.flatMap((m) => [m.player1Id, m.player2Id]).filter(Boolean)));
+              const swissStandings = computeSwissStandings(swissPlayerIds, swissMatches, playersMap);
+              const totalRoundsNeeded = getSwissRecommendedRounds(swissPlayerIds.length);
+              const maxRoundGenerated = swissMatches.reduce((max, m) => Math.max(max, m.swissRound || 1), 1);
+              const currentRoundMatches = swissMatches.filter((m) => (m.swissRound || 1) === maxRoundGenerated);
+              const currentRoundComplete = currentRoundMatches.length > 0 && currentRoundMatches.every((m) => m.status === 'completed');
+              const swissDone = maxRoundGenerated >= totalRoundsNeeded && currentRoundComplete;
+              const cutSize = swissPlayerIds.length > 16 ? 8 : 4;
+              const qfKo = koMatches.filter((m) => m.phase === 'qf');
+              const sfKo = koMatches.filter((m) => m.phase === 'sf');
+              const gfKo = koMatches.filter((m) => m.phase === 'gf');
+              const qfKoDone = qfKo.length === 4 && qfKo.every((m) => m.status === 'completed' && m.winnerId);
+              const sfKoDone = sfKo.length === 2 && sfKo.every((m) => m.status === 'completed' && m.winnerId);
+              const swissChamp = gfKo[0]?.status === 'completed' && gfKo[0]?.winnerId ? playersMap[gfKo[0].winnerId] : null;
+              const roundTabs = Array.from({ length: maxRoundGenerated }, (_, i) => `R${i + 1}`);
+              const activeTabKey = [...roundTabs, 'TOP8', 'SF', 'FINAL'].includes(swissStageTab) ? swissStageTab : `R${maxRoundGenerated}`;
+
+              return (
+                <div className="space-y-3">
+                  <div className={`rounded-2xl border p-3.5 space-y-3 ${theme.cardBg}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-black text-white">Formato Suizo · {activeTournament.name}</h4>
+                        <p className="text-[10px] text-zinc-400">{swissPlayerIds.length} jugadores · {totalRoundsNeeded} rondas → Corte Top {cutSize} (Bo3 a 5 pts)</p>
+                      </div>
+                      {currentRoundComplete && maxRoundGenerated < totalRoundsNeeded && (
+                        <button type="button" onClick={() => handleGenerateNextSwissRound(activeTournament.id, maxRoundGenerated + 1, swissStandings, swissMatches)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 ${theme.primaryBtn}`}><Plus className="w-3.5 h-3.5" /> Generar Ronda {maxRoundGenerated + 1}</button>
+                      )}
+                      {swissDone && koMatches.length === 0 && (
+                        <button type="button" onClick={() => handleGenerateSwissTopCut(activeTournament.id, swissStandings, cutSize)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 ${theme.primaryBtn}`}><Crown className="w-3.5 h-3.5" /> Generar Top {cutSize} (Bo3)</button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {roundTabs.map((rk, i) => {
+                        const rNum = i + 1;
+                        const pend = swissMatches.filter((m) => (m.swissRound || 1) === rNum && m.status !== 'completed').length;
+                        return (
+                          <button key={rk} type="button" onClick={() => setSwissStageTab(rk)} className={`flex-1 min-w-[68px] py-2 px-2 rounded-xl border text-center ${activeTabKey === rk ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}>
+                            <p className="text-xs font-black">Ronda {rNum}</p><p className="text-[9px]">{pend === 0 ? 'Lista' : `${pend} pend.`}</p>
+                          </button>
+                        );
+                      })}
+                      {qfKo.length > 0 && <button type="button" onClick={() => setSwissStageTab('TOP8')} className={`flex-1 min-w-[68px] py-2 px-2 rounded-xl border text-center ${activeTabKey === 'TOP8' ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}><p className="text-xs font-black">Top 8</p><p className="text-[9px]">Bo3</p></button>}
+                      {sfKo.length > 0 && <button type="button" onClick={() => setSwissStageTab('SF')} className={`flex-1 min-w-[78px] py-2 px-2 rounded-xl border text-center ${activeTabKey === 'SF' ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}><p className="text-xs font-black">Semifinales</p><p className="text-[9px]">Bo3</p></button>}
+                      {gfKo.length > 0 && <button type="button" onClick={() => setSwissStageTab('FINAL')} className={`flex-1 min-w-[68px] py-2 px-2 rounded-xl border text-center ${activeTabKey === 'FINAL' ? theme.badgeBg : 'bg-[#07080b] border-white/10 text-zinc-400'}`}><p className="text-xs font-black">Final</p><p className="text-[9px]">Bo3</p></button>}
+                    </div>
+                  </div>
+                  {swissChamp && (
+                    <div className="rounded-3xl border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 p-5 text-center space-y-1"><Crown className="w-8 h-8 text-amber-400 mx-auto" /><p className="text-[10px] font-black uppercase tracking-widest text-amber-300">Campeón del Torneo</p><p className="text-2xl font-black text-white">{swissChamp.name}</p></div>
+                  )}
+                  <div className={`rounded-2xl border overflow-hidden ${theme.cardBg}`}>
+                    <div className="px-4 py-2.5 border-b border-white/[0.08] flex items-center justify-between"><h4 className="text-xs font-black text-white">Posiciones · Suizo (Buchholz)</h4><span className="text-[10px] font-black text-emerald-400 uppercase">Top {cutSize} clasifican</span></div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-[11px] text-left">
+                        <thead className="bg-black/50 text-zinc-400 uppercase text-[10px]"><tr><th className="py-2 px-3">#</th><th className="py-2 px-3">Blader</th><th className="py-2 px-2 text-center">PJ</th><th className="py-2 px-2 text-center">V</th><th className="py-2 px-2 text-center">D</th><th className="py-2 px-2 text-center text-cyan-400">BHZ</th><th className="py-2 px-2 text-center">Dif</th></tr></thead>
+                        <tbody className="divide-y divide-white/[0.05]">
+                          {swissStandings.map((row, idx) => (
+                            <tr key={row.id} className={idx < cutSize ? 'bg-emerald-500/[0.05]' : ''}>
+                              <td className="py-2 px-3 font-black">{idx + 1}</td><td className="py-2 px-3 font-bold text-white">{row.name}</td><td className="py-2 px-2 text-center text-zinc-400">{row.pj}</td><td className="py-2 px-2 text-center font-black text-emerald-400">{row.wins}</td><td className="py-2 px-2 text-center text-rose-400">{row.losses}</td><td className="py-2 px-2 text-center text-cyan-400">{row.buchholz}</td><td className="py-2 px-2 text-center font-bold">{row.diff > 0 ? `+${row.diff}` : row.diff}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  {activeTabKey.startsWith('R') && (
+                    <div className="space-y-2.5">
+                      {swissMatches.filter((m) => (m.swissRound || 1) === Number(activeTabKey.slice(1))).map((m) => (
+                        <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
+                            <p className="text-xs font-black text-white truncate">{m.isBye ? `${playersMap[m.player1Id]?.name || 'Blader'} (BYE · Victoria automática)` : `${playersMap[m.player1Id]?.name || 'Blader 1'} vs ${playersMap[m.player2Id]?.name || 'Blader 2'}`}</p>
+                            <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: ${m.score1} - ${m.score2} pts` : 'Pendiente · 1 partida a 5 pts'}</p>
+                          </div>
+                          {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">{m.isBye ? 'BYE' : 'Cerrada'}</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {activeTabKey === 'TOP8' && (
+                    <div className="space-y-2.5">
+                      {qfKo.map((m) => (
+                        <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                          <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
+                          {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
+                        </div>
+                      ))}
+                      {qfKoDone && sfKo.length === 0 && <button type="button" onClick={() => handleGenerateSwissNextKO(activeTournament.id, 'qf', qfKo)} className={`w-full py-3 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 ${theme.primaryBtn}`}><Sparkles className="w-4 h-4" /> Generar Semifinales (Bo3)</button>}
+                    </div>
+                  )}
+                  {activeTabKey === 'SF' && (
+                    <div className="space-y-2.5">
+                      {sfKo.map((m) => (
+                        <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                          <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
+                          {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
+                        </div>
+                      ))}
+                      {sfKoDone && gfKo.length === 0 && <button type="button" onClick={() => handleGenerateSwissNextKO(activeTournament.id, 'sf', sfKo)} className={`w-full py-3 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 ${theme.primaryBtn}`}><Crown className="w-4 h-4" /> Generar Gran Final (Bo3)</button>}
+                    </div>
+                  )}
+                  {activeTabKey === 'FINAL' && gfKo.map((m) => (
+                    <div key={m.id} className={`rounded-2xl border p-4 flex items-center justify-between gap-2 ${theme.cardBg}`}>
+                      <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
+                      {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {/* ELIMINACIÓN DIRECTA / DOBLE ELIMINACIÓN */}
+            {activeTournament && (activeTournament.format === 'ko' || activeTournament.format === 'double-elim') && (
+              <div className="space-y-3">
+                {activeTournament.format === 'double-elim' && (() => {
+                  const deIds = Array.from(new Set(activeTournament.matches.flatMap((m) => [m.player1Id, m.player2Id]).filter(Boolean)));
+                  const deStandings = computeGroupStandings(deIds, activeTournament.matches, playersMap);
+                  return (
+                    <div className={`rounded-2xl border overflow-hidden ${theme.cardBg}`}>
+                      <div className="px-4 py-2.5 border-b border-white/[0.08] flex items-center justify-between"><h4 className="text-xs font-black text-white">Posiciones · Doble Eliminación</h4><span className="text-[10px] font-black text-emerald-400 uppercase">2 Vidas · Bo3 a 5 pts</span></div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-[11px] text-left">
+                          <thead className="bg-black/50 text-zinc-400 uppercase text-[10px]"><tr><th className="py-2 px-3">#</th><th className="py-2 px-3">Blader</th><th className="py-2 px-2 text-center">Vidas</th><th className="py-2 px-2 text-center">V</th><th className="py-2 px-2 text-center">D</th><th className="py-2 px-2 text-center">Dif</th></tr></thead>
+                          <tbody className="divide-y divide-white/[0.05]">
+                            {deStandings.map((row, idx) => {
+                              const lives = Math.max(0, 2 - row.losses);
+                              return (
+                                <tr key={row.id} className={lives === 0 ? 'opacity-45' : lives === 2 ? 'bg-emerald-500/[0.05]' : 'bg-amber-500/[0.04]'}>
+                                  <td className="py-2 px-3 font-black">{idx + 1}</td><td className="py-2 px-3 font-bold text-white">{row.name}</td>
+                                  <td className="py-2 px-2 text-center font-black">{lives === 2 ? '❤️❤️' : lives === 1 ? '❤️' : 'Elim.'}</td>
+                                  <td className="py-2 px-2 text-center font-black text-emerald-400">{row.wins}</td><td className="py-2 px-2 text-center text-rose-400">{row.losses}</td><td className="py-2 px-2 text-center font-bold">{row.diff > 0 ? `+${row.diff}` : row.diff}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   );
                 })()}
-                {activeTournament.format !== 'round-robin' && activeTournament.matches.map((m) => (
+                {activeTournament.matches.map((m) => (
                   <div key={m.id} className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${theme.cardBg}`}>
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p>
-                      <p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p>
-                      <p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: ${m.score1} - ${m.score2} pts` : 'Pendiente'}</p>
-                    </div>
+                    <div className="min-w-0"><p className="text-[10px] font-black uppercase text-amber-400">{m.roundLabel}</p><p className="text-xs font-black text-white truncate">{playersMap[m.player1Id]?.name || 'Blader 1'} vs {playersMap[m.player2Id]?.name || 'Blader 2'}</p><p className="text-[10px] text-zinc-400">{m.status === 'completed' ? `Final: Sets ${m.sets1 ?? 0}-${m.sets2 ?? 0} (${m.score1}-${m.score2})` : 'Pendiente · Bo3 a 5 pts'}</p></div>
                     {m.status === 'completed' ? <span className="px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/10 text-[11px] font-bold text-zinc-300">Cerrada</span> : <button type="button" onClick={() => handleOpenJudge(activeTournament.id, m.id)} className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1 ${theme.primaryBtn}`}><Play className="w-3.5 h-3.5" /> Juez</button>}
                   </div>
                 ))}
@@ -3413,6 +3235,16 @@ export default function BeybladeXLeagueManager() {
                 <div className="rounded-xl bg-[#07080b] border border-white/[0.06] p-2"><p className="text-[9px] font-bold text-zinc-500 uppercase">Vivos</p><p className={`text-sm font-black ${theme.accentText}`}>{raffleAliveCount}</p></div>
                 <div className="rounded-xl bg-[#07080b] border border-white/[0.06] p-2"><p className="text-[9px] font-bold text-zinc-500 uppercase">Evento</p><p className="text-[10px] font-black text-rose-400 truncate">{raffleLastElim}</p></div>
               </div>
+              {raffleFinalDuel && (
+                <div className="w-full grid grid-cols-2 gap-2">
+                  {raffleFinalDuel.map((d) => (
+                    <div key={d.id} className="rounded-xl bg-[#07080b] border border-white/10 p-2 space-y-1">
+                      <p className="text-[10px] font-black text-white truncate">{d.name}</p>
+                      <div className="w-full h-2 rounded-full bg-zinc-900 overflow-hidden"><div className="h-full transition-all" style={{ width: `${(d.hp / d.maxHp) * 100}%`, backgroundColor: d.color }} /></div>
+                    </div>
+                  ))}
+                </div>
+              )}
               {raffleMode === 'battle' ? (
                 <div onDoubleClick={() => setRaffleFullscreen((p) => !p)} className={raffleFullscreen ? 'fixed inset-0 z-[80] bg-black/95 flex items-center justify-center p-4' : 'relative w-full max-w-[440px] aspect-square flex items-center justify-center'}>
                   <canvas ref={raffleCanvasRef} width={460} height={460} className="w-full h-full rounded-full" />
@@ -3519,7 +3351,6 @@ export default function BeybladeXLeagueManager() {
               </div>
             </div>
 
-            {/* ORDEN DEL DECK */}
             <div className={`rounded-2xl border p-3.5 space-y-3 ${judgeSession.deckOrderConfirmed ? 'bg-[#0b0d12] border-emerald-500/35' : 'bg-[#0b0d12] border-amber-500/50'}`}>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-black text-white">{judgeSession.deckOrderConfirmed ? `Orden listo · Jugando #${(judgeSession.deckSlotIndex ?? 0) + 1}` : 'Acomoda el orden de los 3 Beyblades'}</p>
