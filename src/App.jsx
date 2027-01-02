@@ -729,6 +729,7 @@ export default function BeybladeXLeagueManager() {
   const [sortConfig, setSortConfig] = useState({ key: 'elo', dir: 'desc' });
   const [rankingView, setRankingView] = useState('bladers');
   const [beySortConfig, setBeySortConfig] = useState({ key: 'totalPts', dir: 'desc' });
+  const [adminRankingModalPlayerId, setAdminRankingModalPlayerId] = useState(null);
 
   // Torneos
   const [tournamentName, setTournamentName] = useState('Copa Gama Delta');
@@ -1173,6 +1174,57 @@ export default function BeybladeXLeagueManager() {
     setPlayers((prev) => prev.filter((p) => p.id !== bladerId));
     setSelectedBladerId(null);
     showToast('Blader eliminado del directorio');
+  };
+
+  const handleResetBladerHistory = (bladerId) => {
+    if (!isAdmin) return showToast('Solo el Admin puede reiniciar el historial');
+    const target = playersMap[bladerId];
+    if (!target) return;
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.id === bladerId
+          ? {
+              ...p,
+              elo: 1000,
+              wins: 0,
+              losses: 0,
+              pf: 0,
+              pc: 0,
+              fouls: 0,
+              spin: 0,
+              over: 0,
+              burst: 0,
+              xtreme: 0,
+              xzero: 0,
+              auto: 0,
+              beyStats: {},
+              crowns: { gold: 0, silver: 0, bronze: 0 },
+            }
+          : p
+      )
+    );
+    setHistory((prev) => prev.filter((h) => h.p1Id !== bladerId && h.p2Id !== bladerId));
+    setAdminRankingModalPlayerId(null);
+    showToast(`Historial de "${target.name}" reiniciado por completo (perfil intacto)`);
+  };
+
+  const handleAddBladerCrown = (bladerId, medal) => {
+    if (!isAdmin) return showToast('Solo el Admin puede agregar coronas');
+    setPlayers((prev) =>
+      prev.map((p) => {
+        if (p.id !== bladerId) return p;
+        const currentCrowns = p.crowns || { gold: 0, silver: 0, bronze: 0 };
+        return {
+          ...p,
+          crowns: {
+            ...currentCrowns,
+            [medal]: (currentCrowns[medal] || 0) + 1,
+          },
+        };
+      })
+    );
+    const label = medal === 'gold' ? 'Oro (1°)' : medal === 'silver' ? 'Plata (2°)' : 'Bronce (3°)';
+    showToast(`Corona de ${label} agregada`);
   };
 
   const handleUpdateDeckSlot = (bladerId, slotIdx, field, value) => {
@@ -2828,7 +2880,27 @@ export default function BeybladeXLeagueManager() {
                       {rankingRows.map((p, idx) => (
                         <tr key={p.id}>
                           <td className="py-2.5 px-2.5 font-black text-zinc-400">{idx + 1}</td>
-                          <td className="py-2.5 px-3 font-black text-white">{p.name}</td>
+                          <td className="py-2.5 px-3 font-black text-white">
+                            {isAdmin ? (
+                              <button
+                                type="button"
+                                onClick={() => setAdminRankingModalPlayerId(p.id)}
+                                className="inline-flex items-center gap-1.5 hover:underline text-left"
+                              >
+                                <span>{p.name}</span>
+                                {(p.crowns?.gold || 0) > 0 && <span className="text-[10px] font-black text-amber-400">👑{p.crowns.gold}</span>}
+                                {(p.crowns?.silver || 0) > 0 && <span className="text-[10px] font-black text-zinc-300">👑{p.crowns.silver}</span>}
+                                {(p.crowns?.bronze || 0) > 0 && <span className="text-[10px] font-black text-orange-400">👑{p.crowns.bronze}</span>}
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span>{p.name}</span>
+                                {(p.crowns?.gold || 0) > 0 && <span className="text-[10px] font-black text-amber-400">👑{p.crowns.gold}</span>}
+                                {(p.crowns?.silver || 0) > 0 && <span className="text-[10px] font-black text-zinc-300">👑{p.crowns.silver}</span>}
+                                {(p.crowns?.bronze || 0) > 0 && <span className="text-[10px] font-black text-orange-400">👑{p.crowns.bronze}</span>}
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2.5 px-2.5 text-center font-black text-amber-400">{p.elo}</td>
                           <td className="py-2.5 px-2.5 text-center text-zinc-300">{p.wins}-{p.losses}</td>
                           <td className="py-2.5 px-2.5 text-center font-bold text-emerald-400">{p.winPct}%</td>
@@ -3150,6 +3222,74 @@ export default function BeybladeXLeagueManager() {
           </div>
         </div>
       )}
+
+      {/* MODAL ADMIN RANKING: AGREGAR CORONAS O ELIMINAR HISTORIAL */}
+      {adminRankingModalPlayerId && isAdmin && playersMap[adminRankingModalPlayerId] && (() => {
+        const target = playersMap[adminRankingModalPlayerId];
+        const crowns = target.crowns || { gold: 0, silver: 0, bronze: 0 };
+        return (
+          <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className={`w-full max-w-sm rounded-3xl border p-5 space-y-4 ${theme.cardBg}`}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black uppercase text-white flex items-center gap-2">
+                    <Shield className={`w-4 h-4 ${theme.accentText}`} /> Gestionar en Ranking
+                  </h3>
+                  <p className="text-xs font-bold text-zinc-400 mt-0.5">{target.name}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdminRankingModalPlayerId(null)}
+                  className="px-2.5 py-1 rounded-lg bg-[#07080b] border border-white/10 text-[11px] font-bold text-zinc-400"
+                >
+                  Cerrar
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <p className="text-[10px] font-black uppercase text-zinc-400">Agregar Corona</p>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleAddBladerCrown(target.id, 'gold')}
+                    className="py-2.5 px-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-black flex flex-col items-center gap-1 hover:bg-amber-500/25"
+                  >
+                    <Crown className="w-4 h-4 text-amber-400" />
+                    <span>1° Oro ({crowns.gold || 0})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddBladerCrown(target.id, 'silver')}
+                    className="py-2.5 px-2 rounded-xl bg-zinc-300/10 border border-zinc-300/40 text-zinc-200 text-[11px] font-black flex flex-col items-center gap-1 hover:bg-zinc-300/20"
+                  >
+                    <Crown className="w-4 h-4 text-zinc-300" />
+                    <span>2° Plata ({crowns.silver || 0})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddBladerCrown(target.id, 'bronze')}
+                    className="py-2.5 px-2 rounded-xl bg-orange-500/15 border border-orange-400/40 text-orange-300 text-[11px] font-black flex flex-col items-center gap-1 hover:bg-orange-500/25"
+                  >
+                    <Crown className="w-4 h-4 text-orange-400" />
+                    <span>3° Bronce ({crowns.bronze || 0})</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-white/[0.08] space-y-2">
+                <p className="text-[10px] font-black uppercase text-rose-400">Zona de Riesgo</p>
+                <button
+                  type="button"
+                  onClick={() => handleResetBladerHistory(target.id)}
+                  className="w-full py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-black text-rose-400 inline-flex items-center justify-center gap-1.5 hover:bg-rose-500/25"
+                >
+                  <Trash2 className="w-4 h-4" /> Eliminar Historial (Dejar perfil intacto)
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* BARRA DE NAVEGACIÓN INFERIOR */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#07080c]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-6">
