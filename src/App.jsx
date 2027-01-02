@@ -3009,6 +3009,11 @@ export default function BeybladeXLeagueManager() {
                           <th onClick={() => handleBeySort('playerName')} className="py-2.5 px-3 cursor-pointer">BLADER <BeySortIcon col="playerName" /></th>
                           <th onClick={() => handleBeySort('wins')} className="py-2.5 px-2.5 text-center cursor-pointer text-emerald-400">V <BeySortIcon col="wins" /></th>
                           <th onClick={() => handleBeySort('losses')} className="py-2.5 px-2.5 text-center cursor-pointer text-rose-400">D <BeySortIcon col="losses" /></th>
+                          <th onClick={() => handleBeySort('spin')} className="py-2.5 px-2.5 text-center cursor-pointer text-blue-400">SPIN <BeySortIcon col="spin" /></th>
+                          <th onClick={() => handleBeySort('over')} className="py-2.5 px-2.5 text-center cursor-pointer text-amber-400">OVER <BeySortIcon col="over" /></th>
+                          <th onClick={() => handleBeySort('burst')} className="py-2.5 px-2.5 text-center cursor-pointer text-red-400">BURST <BeySortIcon col="burst" /></th>
+                          <th onClick={() => handleBeySort('xtreme')} className="py-2.5 px-2.5 text-center cursor-pointer text-purple-400">XTREME <BeySortIcon col="xtreme" /></th>
+                          <th onClick={() => handleBeySort('xzero')} className="py-2.5 px-2.5 text-center cursor-pointer text-fuchsia-400">X.ZERO <BeySortIcon col="xzero" /></th>
                           <th onClick={() => handleBeySort('totalPts')} className="py-2.5 px-2.5 text-center cursor-pointer text-white">TOTAL <BeySortIcon col="totalPts" /></th>
                         </tr>
                       </thead>
@@ -3020,6 +3025,11 @@ export default function BeybladeXLeagueManager() {
                             <td className="py-2.5 px-3 text-zinc-300">{row.playerName}</td>
                             <td className="py-2.5 px-2.5 text-center text-emerald-400">{row.wins}</td>
                             <td className="py-2.5 px-2.5 text-center text-rose-400">{row.losses}</td>
+                            <td className="py-2.5 px-2.5 text-center text-blue-400">{row.spin}</td>
+                            <td className="py-2.5 px-2.5 text-center text-amber-400">{row.over}</td>
+                            <td className="py-2.5 px-2.5 text-center text-red-400">{row.burst}</td>
+                            <td className="py-2.5 px-2.5 text-center text-purple-400">{row.xtreme}</td>
+                            <td className="py-2.5 px-2.5 text-center text-fuchsia-400">{row.xzero}</td>
                             <td className="py-2.5 px-2.5 text-center font-black text-white">{row.totalPts}</td>
                           </tr>
                         ))}
