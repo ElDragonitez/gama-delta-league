@@ -33,8 +33,6 @@ import {
   Ban,
   LogIn,
   LogOut,
-  Sparkles,
-  RefreshCw,
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -729,7 +727,6 @@ export default function BeybladeXLeagueManager() {
   const [sortConfig, setSortConfig] = useState({ key: 'elo', dir: 'desc' });
   const [rankingView, setRankingView] = useState('bladers');
   const [beySortConfig, setBeySortConfig] = useState({ key: 'totalPts', dir: 'desc' });
-  const [adminRankingModalPlayerId, setAdminRankingModalPlayerId] = useState(null);
 
   // Torneos
   const [tournamentName, setTournamentName] = useState('Copa Gama Delta');
@@ -1094,12 +1091,6 @@ export default function BeybladeXLeagueManager() {
   };
 
   const handleUploadBladerAvatar = async (e, bladerId) => {
-    const target = playersMap[bladerId];
-    const isOwner = Boolean(currentUser && target?.ownerUid && target.ownerUid === currentUser.uid);
-    if (!isOwner && !isAdmin) {
-      showToast('Solo el dueño de este perfil puede cambiar la foto');
-      return;
-    }
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -1113,10 +1104,6 @@ export default function BeybladeXLeagueManager() {
 
   const handleRegisterBlader = (e) => {
     e.preventDefault();
-    if (!currentUser) {
-      showToast('Inicia sesión con Google para crear tu perfil de Blader');
-      return;
-    }
     const clean = newBladerName.trim();
     if (!clean) return;
     const isTeam = newEntityType === 'team';
@@ -1124,8 +1111,6 @@ export default function BeybladeXLeagueManager() {
       id: `${isTeam ? 'team' : 'b'}_${Date.now()}`,
       name: clean,
       isTeam,
-      ownerUid: currentUser.uid,
-      ownerEmail: (currentUser.email || '').toLowerCase(),
       combo: isTeam ? 'Equipo Oficial' : newBladerCombo.trim() || 'Combo por definir',
       lp: isTeam ? 0 : Number(newBladerPower) || 0,
       elo: 1000,
@@ -1153,87 +1138,18 @@ export default function BeybladeXLeagueManager() {
   };
 
   const handleSaveBladerPower = (bladerId) => {
-    const target = playersMap[bladerId];
-    const isOwner = Boolean(currentUser && target?.ownerUid && target.ownerUid === currentUser.uid);
-    if (!isOwner && !isAdmin) {
-      showToast('Solo el dueño de este perfil puede editar el poder de lanzamiento');
-      return;
-    }
     const val = Number(editPowerVal) || 0;
     setPlayers((prev) => prev.map((p) => (p.id === bladerId ? { ...p, lp: val } : p)));
     showToast('Poder de lanzamiento guardado');
   };
 
   const handleDeleteBlader = (bladerId) => {
-    const target = playersMap[bladerId];
-    const isOwner = Boolean(currentUser && target?.ownerUid && target.ownerUid === currentUser.uid);
-    if (!isOwner && !isAdmin) {
-      showToast('Solo el dueño de este perfil o el Admin pueden eliminarlo');
-      return;
-    }
     setPlayers((prev) => prev.filter((p) => p.id !== bladerId));
     setSelectedBladerId(null);
     showToast('Blader eliminado del directorio');
   };
 
-  const handleResetBladerHistory = (bladerId) => {
-    if (!isAdmin) return showToast('Solo el Admin puede reiniciar el historial');
-    const target = playersMap[bladerId];
-    if (!target) return;
-    setPlayers((prev) =>
-      prev.map((p) =>
-        p.id === bladerId
-          ? {
-              ...p,
-              elo: 1000,
-              wins: 0,
-              losses: 0,
-              pf: 0,
-              pc: 0,
-              fouls: 0,
-              spin: 0,
-              over: 0,
-              burst: 0,
-              xtreme: 0,
-              xzero: 0,
-              auto: 0,
-              beyStats: {},
-              crowns: { gold: 0, silver: 0, bronze: 0 },
-            }
-          : p
-      )
-    );
-    setHistory((prev) => prev.filter((h) => h.p1Id !== bladerId && h.p2Id !== bladerId));
-    setAdminRankingModalPlayerId(null);
-    showToast(`Historial de "${target.name}" reiniciado por completo (perfil intacto)`);
-  };
-
-  const handleAddBladerCrown = (bladerId, medal) => {
-    if (!isAdmin) return showToast('Solo el Admin puede agregar coronas');
-    setPlayers((prev) =>
-      prev.map((p) => {
-        if (p.id !== bladerId) return p;
-        const currentCrowns = p.crowns || { gold: 0, silver: 0, bronze: 0 };
-        return {
-          ...p,
-          crowns: {
-            ...currentCrowns,
-            [medal]: (currentCrowns[medal] || 0) + 1,
-          },
-        };
-      })
-    );
-    const label = medal === 'gold' ? 'Oro (1°)' : medal === 'silver' ? 'Plata (2°)' : 'Bronce (3°)';
-    showToast(`Corona de ${label} agregada`);
-  };
-
   const handleUpdateDeckSlot = (bladerId, slotIdx, field, value) => {
-    const target = playersMap[bladerId];
-    const isOwner = Boolean(currentUser && target?.ownerUid && target.ownerUid === currentUser.uid);
-    if (!isOwner && !isAdmin) {
-      showToast('Solo el dueño de este perfil puede editar su Deck');
-      return;
-    }
     setPlayers((prev) =>
       prev.map((p) => {
         if (p.id !== bladerId) return p;
@@ -1797,8 +1713,8 @@ export default function BeybladeXLeagueManager() {
       vx: (Math.random() - 0.5) * 60,
       vy: 420,
       r: 14,
-      hp: 300,
-      maxHp: 300,
+      hp: 320,
+      maxHp: 320,
       boost: 100,
       boosting: false,
       alive: true,
@@ -1806,8 +1722,31 @@ export default function BeybladeXLeagueManager() {
       color: palette[i % palette.length],
     }));
 
-    raceSimRef.current = { racers, meteors: [], boss: null, bullets: [], sparks: [], rafId: null, lastTime: performance.now(), elapsed: 0, paused: false, cameraY: 0, finishY };
+    raceSimRef.current = {
+      racers,
+      meteors: [],
+      boss: null,
+      borzdran: null,
+      bullets: [],
+      sparks: [],
+      floatingTexts: [],
+      rafId: null,
+      lastTime: performance.now(),
+      elapsed: 0,
+      paused: false,
+      cameraY: 0,
+      finishY,
+    };
     setRaffleAliveCount(racers.length);
+
+    const spawnRaceSparks = (x, y, color, count = 8) => {
+      const sim = raceSimRef.current;
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 80 + Math.random() * 190;
+        sim.sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 0.35 + Math.random() * 0.25, color });
+      }
+    };
 
     const step = (now) => {
       const sim = raceSimRef.current;
@@ -1820,17 +1759,29 @@ export default function BeybladeXLeagueManager() {
       if (!sim.paused) {
         sim.elapsed += dt;
         const alive = sim.racers.filter((r) => r.alive);
-        if (Math.random() < dt * 2.2) {
-          sim.meteors.push({ x: trackLeft + 24 + Math.random() * (trackRight - trackLeft - 48), y: sim.cameraY - 30, vy: 260 + Math.random() * 140, r: 10 + Math.random() * 8 });
+
+        // Meteoritos cayendo
+        if (Math.random() < 0.09 && alive.length > 0) {
+          sim.meteors.push({
+            x: trackLeft + 24 + Math.random() * (trackRight - trackLeft - 48),
+            y: sim.cameraY - 30,
+            vy: 300 + Math.random() * 180,
+            r: 12 + Math.random() * 10,
+            life: 3.5,
+          });
         }
-        sim.meteors = sim.meteors.filter((m) => m.y < sim.cameraY + H + 60);
+        sim.meteors = sim.meteors.filter((m) => m.life > 0 && m.y < sim.cameraY + H + 80);
         sim.meteors.forEach((m) => {
           m.y += m.vy * dt;
+          m.life -= dt;
           alive.forEach((r) => {
             if (Math.hypot(r.x - m.x, r.y - m.y) < r.r + m.r) {
-              r.hp -= 28;
-              m.y = sim.cameraY + H + 120;
-              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.65, true);
+              r.hp -= 45;
+              r.vy = Math.max(240, r.vy - 90);
+              m.life = 0;
+              spawnRaceSparks(r.x, r.y, '#F97316', 10);
+              sim.floatingTexts.push({ x: r.x, y: r.y - 16, text: '-45', color: '#F97316', life: 0.7 });
+              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.85, true);
               if (r.hp <= 0) {
                 r.alive = false;
                 setRaffleLastElim(`Meteorito sacó a ${r.name}`);
@@ -1839,10 +1790,12 @@ export default function BeybladeXLeagueManager() {
             }
           });
         });
-        if (!sim.boss && sim.elapsed >= 12 && alive.length > 0) {
-          sim.boss = { x: W / 2, y: Math.max(60, sim.cameraY + 80), vx: 110, fireCooldown: 0.4 };
+
+        // Jefe GAMA
+        if (!sim.boss && sim.elapsed >= 10 && alive.length > 0) {
+          sim.boss = { x: W / 2, y: Math.max(60, sim.cameraY + 80), vx: 135, fireCooldown: 0.45 };
           if (!raffleMutedRef.current) getRaffleAudio().playPirateArrg();
-          setRaffleLastElim('¡GAMA EN PISTA!');
+          setRaffleLastElim('¡JEFE GAMA EN PISTA!');
         }
         if (sim.boss && alive.length > 0) {
           sim.boss.y = sim.cameraY + 82;
@@ -1854,10 +1807,34 @@ export default function BeybladeXLeagueManager() {
             const dx = tgt.x - sim.boss.x;
             const dy = tgt.y - sim.boss.y;
             const d = Math.hypot(dx, dy) || 1;
-            sim.boss.fireCooldown = 0.55;
-            sim.bullets.push({ x: sim.boss.x, y: sim.boss.y + 20, vx: (dx / d) * 560, vy: (dy / d) * 560, life: 1.5 });
+            sim.boss.fireCooldown = 0.52;
+            sim.bullets.push({ x: sim.boss.x, y: sim.boss.y + 20, vx: (dx / d) * 580, vy: (dy / d) * 580, life: 1.6 });
           }
         }
+
+        // Borzdran persiguiendo desde atrás
+        if (!sim.borzdran && sim.elapsed >= 16 && alive.length > 0) {
+          sim.borzdran = { x: W / 2, y: sim.cameraY + H - 30, vx: 0 };
+          setRaffleLastElim('¡BORZDRAN EN PERSECUCIÓN!');
+        }
+        if (sim.borzdran && alive.length > 0) {
+          const target = alive.reduce((prev, cur) => (cur.y < prev.y ? cur : prev), alive[0]);
+          const dx = target.x - sim.borzdran.x;
+          sim.borzdran.x += dx * Math.min(1, dt * 3.2);
+          sim.borzdran.y = sim.cameraY + H - 38;
+          alive.forEach((r) => {
+            if (Math.hypot(r.x - sim.borzdran.x, r.y - sim.borzdran.y) < r.r + 22) {
+              r.hp -= 120 * dt;
+              if (Math.random() < 0.25) spawnRaceSparks(r.x, r.y, '#00F5FF', 4);
+              if (r.hp <= 0) {
+                r.alive = false;
+                setRaffleLastElim(`Borzdran alcanzó a ${r.name}`);
+                if (!raffleMutedRef.current) getRaffleAudio().playKnockout();
+              }
+            }
+          });
+        }
+
         sim.bullets = sim.bullets.filter((b) => b.life > 0);
         sim.bullets.forEach((b) => {
           b.x += b.vx * dt;
@@ -1867,6 +1844,7 @@ export default function BeybladeXLeagueManager() {
             if (Math.hypot(r.x - b.x, r.y - b.y) < r.r + 6) {
               r.hp -= 35;
               b.life = 0;
+              spawnRaceSparks(r.x, r.y, '#FFE600', 7);
               if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.7, true);
               if (r.hp <= 0) {
                 r.alive = false;
@@ -1877,13 +1855,18 @@ export default function BeybladeXLeagueManager() {
           });
         });
 
+        sim.sparks = sim.sparks.filter((s) => s.life > 0);
+        sim.sparks.forEach((s) => { s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; });
+        sim.floatingTexts = sim.floatingTexts.filter((ft) => ft.life > 0);
+        sim.floatingTexts.forEach((ft) => { ft.y -= 36 * dt; ft.life -= dt; });
+
         let winner = null;
         alive.forEach((r) => {
-          r.vx += (Math.random() - 0.5) * 180 * dt;
+          r.vx += (Math.random() - 0.5) * 190 * dt;
           r.vx *= 0.96;
           r.x = Math.max(trackLeft + r.r, Math.min(trackRight - r.r, r.x + r.vx * dt));
-          r.y += (r.vy + (Math.random() - 0.45) * 80) * dt;
-          r.spin += dt * 26;
+          r.y += (r.vy + (Math.random() - 0.45) * 85) * dt;
+          r.spin += dt * 30;
           if (r.y >= sim.finishY && !winner) winner = r;
         });
 
@@ -1910,28 +1893,34 @@ export default function BeybladeXLeagueManager() {
       ctx.translate(0, -sim.cameraY);
       ctx.fillStyle = '#090b10';
       ctx.fillRect(trackLeft, sim.cameraY - 40, trackRight - trackLeft, H + 80);
+
+      // Líneas de velocidad en movimiento
       ctx.strokeStyle = 'rgba(255,255,255,0.06)';
       ctx.lineWidth = 2;
-      for (let ly = Math.floor(sim.cameraY / 60) * 60; ly < sim.cameraY + H + 60; ly += 60) {
+      const lineOffset = (sim.cameraY % 120);
+      for (let ly = sim.cameraY - lineOffset; ly < sim.cameraY + H + 120; ly += 60) {
         ctx.beginPath();
         ctx.moveTo(W / 2, ly);
         ctx.lineTo(W / 2, ly + 28);
         ctx.stroke();
       }
+
       ctx.strokeStyle = theme.accentHex;
       ctx.lineWidth = 3;
       ctx.strokeRect(trackLeft, sim.cameraY - 20, trackRight - trackLeft, H + 40);
 
+      // Meteoritos
       sim.meteors.forEach((m) => {
-        ctx.fillStyle = '#F97316';
+        ctx.fillStyle = '#7c2d12';
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#FFE600';
-        ctx.lineWidth = 2;
         ctx.stroke();
       });
 
+      // Racers
       sim.racers.forEach((r) => {
         if (!r.alive || r.y < sim.cameraY - 40 || r.y > sim.cameraY + H + 40) return;
         ctx.save();
@@ -1957,22 +1946,52 @@ export default function BeybladeXLeagueManager() {
       sim.bullets.forEach((b) => {
         ctx.fillStyle = '#FFE600';
         ctx.beginPath();
-        ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, 4.5, 0, Math.PI * 2);
         ctx.fill();
+      });
+
+      sim.sparks.forEach((s) => {
+        ctx.globalAlpha = Math.max(0, s.life * 2);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      sim.floatingTexts.forEach((ft) => {
+        ctx.font = '900 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
       });
 
       if (sim.boss) {
         ctx.fillStyle = '#18181b';
         ctx.strokeStyle = theme.accentHex;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(sim.boss.x, sim.boss.y, 18, 0, Math.PI * 2);
+        ctx.arc(sim.boss.x, sim.boss.y, 19, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.font = '900 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#FFE600';
-        ctx.fillText('GAMA', sim.boss.x, sim.boss.y - 24);
+        ctx.fillText('GAMA', sim.boss.x, sim.boss.y - 25);
+      }
+
+      if (sim.borzdran) {
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#00F5FF';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(sim.borzdran.x, sim.borzdran.y, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = '900 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#00F5FF';
+        ctx.fillText('BORZDRAN', sim.borzdran.x, sim.borzdran.y - 27);
       }
 
       ctx.restore();
@@ -1998,30 +2017,57 @@ export default function BeybladeXLeagueManager() {
     const count = allRaffleParticipants.length;
     const palette = ['#FF1E42', '#00F5FF', '#FFE600', '#FF2A9D', '#7CFF00', '#A855F7', '#F97316', '#38BDF8'];
 
+    // 5x más rápidos con barrita de turbo (mínimo 10% para activar ataque) y estelas
     const tops = allRaffleParticipants.map((p, i) => {
       const angle = (i / count) * Math.PI * 2;
-      const dist = stadiumR * 0.55;
+      const dist = stadiumR * 0.56;
       const velAngle = angle + Math.PI / 2;
       return {
         id: p.id,
         name: p.name,
         x: center + Math.cos(angle) * dist,
         y: center + Math.sin(angle) * dist,
-        vx: Math.cos(velAngle) * 14.0,
-        vy: Math.sin(velAngle) * 14.0,
+        vx: Math.cos(velAngle) * 14.5,
+        vy: Math.sin(velAngle) * 14.5,
         r: count > 14 ? 14 : 17,
         spinAngle: Math.random() * Math.PI * 2,
         color: palette[i % palette.length],
         hp: 1000,
         maxHp: 1000,
-        turbo: 40 + Math.random() * 40,
-        attacking: false,
+        turbo: 25 + Math.random() * 45,
+        boosting: false,
+        boostTimer: 0,
+        beastBuff: 0,
+        trail: [],
         alive: true,
       };
     });
 
-    raffleSimRef.current = { tops, sparks: [], shockwaves: [], floatingTexts: [], shake: 0, rafId: null, lastTime: performance.now(), elapsed: 0, paused: false };
+    raffleSimRef.current = {
+      tops,
+      sparks: [],
+      shockwaves: [],
+      floatingTexts: [],
+      beastActive: false,
+      beastTimer: 0,
+      beastColor: '#FF2D46',
+      beastOwnerId: null,
+      shake: 0,
+      rafId: null,
+      lastTime: performance.now(),
+      elapsed: 0,
+      paused: false,
+    };
     setRaffleAliveCount(tops.length);
+
+    const addSparks = (x, y, color, n = 10) => {
+      const sim = raffleSimRef.current;
+      for (let i = 0; i < n; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.5 + Math.random() * 6.5;
+        sim.sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 1, color });
+      }
+    };
 
     const step = (now) => {
       const sim = raffleSimRef.current;
@@ -2034,76 +2080,103 @@ export default function BeybladeXLeagueManager() {
       if (!sim.paused) {
         sim.elapsed += dt;
         const alive = sim.tops.filter((t) => t.alive);
-        alive.forEach((a) => {
-          // Recarga continua de la barrita de turbo / aceleración
-          a.turbo = Math.min(100, (a.turbo ?? 0) + 18 * dt);
 
-          // Buscar al rival más cercano para atacar
+        // Aparición de la Bestia Bit a mitad de la batalla
+        if (!sim.beastActive && sim.elapsed >= 8 && alive.length >= 2) {
+          const chosen = alive[Math.floor(Math.random() * alive.length)];
+          sim.beastActive = true;
+          sim.beastTimer = 6.5;
+          sim.beastOwnerId = chosen.id;
+          sim.beastColor = Math.random() < 0.5 ? '#FF2D46' : '#00F5FF';
+          chosen.beastBuff = 6.5;
+          chosen.turbo = 100;
+          sim.floatingTexts.push({ x: chosen.x, y: chosen.y - 24, text: '¡BESTIA BIT!', color: sim.beastColor, life: 1.5 });
+          setRaffleLastElim(`Bestia Bit eligió a ${chosen.name}`);
+          if (!raffleMutedRef.current) getRaffleAudio().playBeastRoar(sim.beastColor, 1.4);
+        }
+        if (sim.beastActive) {
+          sim.beastTimer -= dt;
+          if (sim.beastTimer <= 0) sim.beastActive = false;
+        }
+
+        // Movimiento, búsqueda activa y barrita de turbo (mínimo 10%)
+        alive.forEach((a) => {
+          a.turbo = Math.min(100, a.turbo + 22 * dt);
+          if (a.beastBuff > 0) a.beastBuff -= dt;
+
+          // Buscar rival más cercano para atacar
           let target = null;
-          let bestDist = Infinity;
+          let minTargetDist = Infinity;
           alive.forEach((other) => {
-            if (other.id === a.id || !other.alive) return;
+            if (other.id === a.id) return;
             const d = Math.hypot(other.x - a.x, other.y - a.y);
-            if (d < bestDist) {
-              bestDist = d;
+            if (d < minTargetDist) {
+              minTargetDist = d;
               target = other;
             }
           });
 
-          // Solo puede activar la aceleración/ataque cuando tiene mínimo 10%
-          if (a.attacking) {
-            a.turbo -= 42 * dt;
-            if (a.turbo <= 0) {
-              a.turbo = 0;
-              a.attacking = false;
-            }
-          } else if (a.turbo >= 10 && target && Math.random() < dt * 2.2) {
-            a.attacking = true;
+          // Usar turbo si tiene mínimo 10%
+          if (!a.boosting && a.turbo >= 10 && target && Math.random() < 0.065) {
+            a.boosting = true;
+            a.boostTimer = 0.35 + (a.turbo / 100) * 0.45;
             const dxT = target.x - a.x;
             const dyT = target.y - a.y;
             const dT = Math.hypot(dxT, dyT) || 1;
-            a.vx += (dxT / dT) * 9.5;
-            a.vy += (dyT / dT) * 9.5;
+            a.vx += (dxT / dT) * 14.0;
+            a.vy += (dyT / dT) * 14.0;
+            sim.shockwaves.push({ x: a.x, y: a.y, r: a.r, maxR: a.r + 36, life: 0.35, color: a.color });
+            a.turbo = Math.max(0, a.turbo - 22);
+          }
+          if (a.boosting) {
+            a.boostTimer -= dt;
+            if (a.boostTimer <= 0) a.boosting = false;
           }
 
-          // Impulso hacia el rival si está atacando
           if (target) {
             const dxT = target.x - a.x;
             const dyT = target.y - a.y;
             const dT = Math.hypot(dxT, dyT) || 1;
-            const seekForce = a.attacking ? 1.4 : 0.45;
+            const seekForce = a.boosting ? 0.55 : 0.22;
             a.vx += (dxT / dT) * seekForce;
             a.vy += (dyT / dT) * seekForce;
           }
 
-          // Limitar velocidad máxima (5x más rápidos)
-          const maxSpd = a.attacking ? 22 : 16;
+          // Estela luminosa
+          a.trail.push({ x: a.x, y: a.y });
+          if (a.trail.length > (a.boosting ? 10 : 6)) a.trail.shift();
+
+          a.x += a.vx;
+          a.y += a.vy;
+          a.spinAngle += a.boosting ? 1.35 : 0.85;
+          a.hp -= 14 * dt;
+
+          // Limitar velocidad máxima para mantener el control en el estadio
           const spd = Math.hypot(a.vx, a.vy) || 1;
+          const maxSpd = a.boosting ? 21 : 14;
           if (spd > maxSpd) {
             a.vx = (a.vx / spd) * maxSpd;
             a.vy = (a.vy / spd) * maxSpd;
           }
 
-          a.x += a.vx;
-          a.y += a.vy;
-          a.spinAngle += a.attacking ? 1.8 : 1.1;
-          a.hp -= 18 * dt;
-          const dxC = center - a.x;
-          const dyC = center - a.y;
+          // Rebote en la Xtreme Line
+          const dxC = a.x - center;
+          const dyC = a.y - center;
           const distC = Math.hypot(dxC, dyC) || 1;
-          a.vx += (dxC / distC) * 0.25;
-          a.vy += (dyC / distC) * 0.25;
           if (distC > stadiumR - a.r) {
-            const nx = (a.x - center) / distC;
-            const ny = (a.y - center) / distC;
+            const nx = dxC / distC;
+            const ny = dyC / distC;
             a.x = center + nx * (stadiumR - a.r);
             a.y = center + ny * (stadiumR - a.r);
             const dot = a.vx * nx + a.vy * ny;
             if (dot > 0) {
               a.vx -= 1.85 * dot * nx;
               a.vy -= 1.85 * dot * ny;
+              a.turbo = Math.min(100, a.turbo + 12);
+              addSparks(a.x, a.y, '#00F5FF', 5);
             }
           }
+
           if (a.hp <= 0) {
             a.alive = false;
             setRaffleLastElim(`${a.name} (sin estamina)`);
@@ -2111,6 +2184,7 @@ export default function BeybladeXLeagueManager() {
           }
         });
 
+        // Choques directos con daño real, chispas y ondas expansivas
         for (let i = 0; i < alive.length; i++) {
           for (let j = i + 1; j < alive.length; j++) {
             const a = alive[i];
@@ -2128,37 +2202,37 @@ export default function BeybladeXLeagueManager() {
               a.y -= ny * overlap;
               b.x += nx * overlap;
               b.y += ny * overlap;
-              const knockA = b.attacking ? 12 : 7.5;
-              const knockB = a.attacking ? 12 : 7.5;
-              a.vx -= nx * knockA;
-              a.vy -= ny * knockA;
-              b.vx += nx * knockB;
-              b.vy += ny * knockB;
-              // Ataque directo: el que va en turbo hace mucho más daño
-              const dmgToB = a.attacking ? 115 : 60;
-              const dmgToA = b.attacking ? 115 : 60;
-              a.hp -= dmgToA;
-              b.hp -= dmgToB;
-              // Recargar un poco de turbo al golpear
-              a.turbo = Math.min(100, (a.turbo ?? 0) + 8);
-              b.turbo = Math.min(100, (b.turbo ?? 0) + 8);
-              sim.shake = a.attacking || b.attacking ? 10 : 6;
-              sim.shockwaves.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: 8, maxR: 54, alpha: 0.9, color: a.attacking ? '#FFE600' : a.color });
-              for (let s = 0; s < 8; s++) {
-                const ang = Math.random() * Math.PI * 2;
-                sim.sparks.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: Math.cos(ang) * (3 + Math.random() * 5), vy: Math.sin(ang) * (3 + Math.random() * 5), life: 1, color: '#FFE600' });
-              }
-              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.85, true);
+              const kick = (a.boosting || b.boosting) ? 10.5 : 7.0;
+              a.vx -= nx * kick;
+              a.vy -= ny * kick;
+              b.vx += nx * kick;
+              b.vy += ny * kick;
+              a.turbo = Math.min(100, a.turbo + 10);
+              b.turbo = Math.min(100, b.turbo + 10);
+
+              const dmgA = (b.boosting ? 95 : 52) * (b.beastBuff > 0 ? 1.65 : 1);
+              const dmgB = (a.boosting ? 95 : 52) * (a.beastBuff > 0 ? 1.65 : 1);
+              a.hp -= dmgA;
+              b.hp -= dmgB;
+              const midX = (a.x + b.x) / 2;
+              const midY = (a.y + b.y) / 2;
+              addSparks(midX, midY, '#FFE600', 12);
+              sim.shockwaves.push({ x: midX, y: midY, r: 6, maxR: 48, life: 0.28, color: '#FFFFFF' });
+              sim.shake = Math.min(10, (a.boosting || b.boosting) ? 8 : 4);
+              if (!raffleMutedRef.current) getRaffleAudio().playImpact(0.85, a.boosting || b.boosting);
               if (b.hp <= 0) { b.alive = false; setRaffleLastElim(`${a.name} sacó a ${b.name}`); }
               if (a.hp <= 0) { a.alive = false; setRaffleLastElim(`${b.name} sacó a ${a.name}`); }
             }
           }
         }
-        sim.shockwaves = sim.shockwaves.filter((w) => w.alpha > 0.04);
-        sim.shockwaves.forEach((w) => { w.r += 2.2; w.alpha *= 0.9; });
-        sim.sparks = sim.sparks.filter((p) => p.life > 0.05);
-        sim.sparks.forEach((p) => { p.x += p.vx; p.y += p.vy; p.life *= 0.88; });
-        sim.shake *= 0.86;
+
+        sim.sparks = sim.sparks.filter((s) => s.life > 0);
+        sim.sparks.forEach((s) => { s.x += s.vx; s.y += s.vy; s.life -= dt * 2.4; });
+        sim.shockwaves = sim.shockwaves.filter((w) => w.life > 0);
+        sim.shockwaves.forEach((w) => { w.r += (w.maxR - w.r) * Math.min(1, dt * 12); w.life -= dt; });
+        sim.floatingTexts = sim.floatingTexts.filter((ft) => ft.life > 0);
+        sim.floatingTexts.forEach((ft) => { ft.y -= 28 * dt; ft.life -= dt; });
+        sim.shake *= 0.85;
       }
 
       const remaining = sim.tops.filter((t) => t.alive);
@@ -2172,61 +2246,76 @@ export default function BeybladeXLeagueManager() {
 
       ctx.clearRect(0, 0, size, size);
       ctx.save();
-      if (sim.shake > 0.3) ctx.translate((Math.random() - 0.5) * sim.shake, (Math.random() - 0.5) * sim.shake);
+      if (sim.shake > 0.2) {
+        ctx.translate((Math.random() - 0.5) * sim.shake, (Math.random() - 0.5) * sim.shake);
+      }
+
+      // Estadio Beyblade X original con Xtreme Line dentada
       ctx.fillStyle = '#07090d';
       ctx.beginPath();
-      ctx.arc(center, center, stadiumR + 6, 0, Math.PI * 2);
+      ctx.arc(center, center, stadiumR + 10, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = theme.accentHex;
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(center, center, stadiumR - 8, 0, Math.PI * 2);
+      ctx.arc(center, center, stadiumR + 2, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([10, 8]);
-      ctx.beginPath();
-      ctx.arc(center, center, stadiumR * 0.72, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
 
+      // Riel dentado (Xtreme Line)
+      ctx.save();
+      ctx.strokeStyle = sim.beastActive ? sim.beastColor : theme.accentHex;
+      ctx.lineWidth = 5;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(center, center, stadiumR - 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Ondas expansivas
       sim.shockwaves.forEach((w) => {
+        ctx.globalAlpha = Math.max(0, w.life * 2.5);
         ctx.strokeStyle = w.color;
-        ctx.globalAlpha = w.alpha;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
         ctx.stroke();
       });
       ctx.globalAlpha = 1;
-      sim.sparks.forEach((p) => {
-        ctx.fillStyle = p.color;
-        ctx.globalAlpha = p.life;
-        ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
-      });
-      ctx.globalAlpha = 1;
 
+      // Estelas + Beyblades + Barrita de Turbo (10% mínimo)
       remaining.forEach((t) => {
-        ctx.save();
-        ctx.translate(t.x, t.y);
-        if (t.attacking) {
-          ctx.strokeStyle = '#FFE600';
-          ctx.lineWidth = 3;
-          ctx.globalAlpha = 0.7;
+        if (t.trail.length > 1) {
           ctx.beginPath();
-          ctx.arc(0, 0, t.r + 5, 0, Math.PI * 2);
+          t.trail.forEach((pt, idx) => {
+            if (idx === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          });
+          ctx.strokeStyle = t.boosting ? '#FFE600' : t.color;
+          ctx.globalAlpha = t.boosting ? 0.55 : 0.25;
+          ctx.lineWidth = t.r * 0.75;
+          ctx.lineCap = 'round';
           ctx.stroke();
           ctx.globalAlpha = 1;
         }
+
+        ctx.save();
+        ctx.translate(t.x, t.y);
+        if (t.beastBuff > 0) {
+          ctx.strokeStyle = sim.beastColor;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, t.r + 6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.rotate(t.spinAngle);
         ctx.fillStyle = '#090b0f';
-        ctx.strokeStyle = t.color;
+        ctx.strokeStyle = t.boosting ? '#FFE600' : t.color;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(0, 0, t.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = t.color;
+        ctx.fillStyle = t.boosting ? '#FFE600' : t.color;
         ctx.beginPath();
         ctx.moveTo(0, -t.r + 3);
         ctx.lineTo(5, 0);
@@ -2235,21 +2324,42 @@ export default function BeybladeXLeagueManager() {
         ctx.closePath();
         ctx.fill();
         ctx.restore();
+
+        // Nombre
         ctx.font = 'bold 10px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(t.name, t.x, t.y - t.r - 6);
-        // Barrita de turbo / aceleración (mínimo 10% para activar)
-        const barW = 28;
-        const barH = 3.5;
-        const bx = t.x - barW / 2;
+        ctx.fillText(t.name, t.x, t.y - t.r - 7);
+
+        // Barrita de Turbo / Aceleración debajo del nombre
+        const bw = 28;
+        const bh = 3.5;
+        const bx = t.x - bw / 2;
         const by = t.y + t.r + 4;
-        const pct = Math.max(0, Math.min(1, (t.turbo ?? 0) / 100));
-        ctx.fillStyle = 'rgba(0,0,0,0.75)';
-        ctx.fillRect(bx, by, barW, barH);
-        ctx.fillStyle = t.attacking ? '#FFE600' : (t.turbo ?? 0) >= 10 ? '#00F5FF' : '#52525b';
-        ctx.fillRect(bx, by, barW * pct, barH);
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = t.boosting ? '#FFE600' : t.turbo >= 10 ? '#00F5FF' : '#52525b';
+        ctx.fillRect(bx, by, (bw * Math.max(0, Math.min(100, t.turbo))) / 100, bh);
       });
+
+      // Chispas
+      sim.sparks.forEach((s) => {
+        ctx.globalAlpha = Math.max(0, s.life);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      sim.floatingTexts.forEach((ft) => {
+        ctx.font = '900 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      });
+
+      ctx.restore();
 
       if (remaining.length <= 1) {
         stopRaffleLoop();
@@ -2257,10 +2367,8 @@ export default function BeybladeXLeagueManager() {
         setRaffleFinalDuel(null);
         setRaffleWinner(remaining[0]?.name || 'Empate');
         if (!raffleMutedRef.current) getRaffleAudio().playVictory();
-        ctx.restore();
         return;
       }
-      ctx.restore();
       sim.rafId = requestAnimationFrame(step);
     };
     raffleSimRef.current.rafId = requestAnimationFrame(step);
@@ -2679,23 +2787,13 @@ export default function BeybladeXLeagueManager() {
           const totalM = activeBlader.wins + activeBlader.losses;
           const winPct = totalM > 0 ? Math.round((activeBlader.wins / totalM) * 100) : 0;
           const { dominant } = getPlaystyleBreakdown(activeBlader);
-          const canEditProfile = Boolean(
-            isAdmin || (currentUser && activeBlader.ownerUid && activeBlader.ownerUid === currentUser.uid)
-          );
 
           return (
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <button type="button" onClick={() => setSelectedBladerId(null)} className="px-3 py-2 rounded-xl bg-[#0b0d12] border border-white/10 text-xs font-bold text-white inline-flex items-center gap-1.5"><ChevronLeft className="w-4 h-4" /> Volver</button>
-                {canEditProfile && (
-                  <button type="button" onClick={() => handleDeleteBlader(activeBlader.id)} className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-bold text-rose-400 inline-flex items-center gap-1.5"><Trash2 className="w-3.5 h-3.5" /> Eliminar</button>
-                )}
+                <button type="button" onClick={() => handleDeleteBlader(activeBlader.id)} className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-bold text-rose-400 inline-flex items-center gap-1.5"><Trash2 className="w-3.5 h-3.5" /> Eliminar</button>
               </div>
-              {!canEditProfile && (
-                <div className="rounded-xl bg-zinc-900/90 border border-white/10 px-3 py-2 flex items-center gap-2 text-[11px] font-bold text-zinc-400">
-                  <Lock className="w-3.5 h-3.5 shrink-0" /> Perfil de solo lectura. Solo su dueño puede editar foto, poder y deck.
-                </div>
-              )}
               <div className={`relative overflow-hidden rounded-3xl border p-5 flex flex-col items-center text-center space-y-3 ${theme.cardBg}`}>
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
                   <BeybladeTypeLogo type={dominant.label} color={dominant.color} className="w-72 h-72 opacity-[0.16] blur-[2px] scale-110" />
@@ -2704,23 +2802,13 @@ export default function BeybladeXLeagueManager() {
                 <div className="relative z-10 w-24 h-24 rounded-full flex items-center justify-center text-2xl font-black text-white overflow-hidden border-2" style={{ borderColor: theme.accentHex, background: '#07080b' }}>
                   {activeBlader.avatarUrl ? <img src={activeBlader.avatarUrl} alt={activeBlader.name} className="w-full h-full object-cover" /> : getInitials(activeBlader.name)}
                 </div>
-                <div className="relative z-10">
-                  <h2 className="text-xl font-black text-white">{activeBlader.name}</h2>
-                  <p className="text-xs text-zinc-400">{activeBlader.combo}</p>
-                  {activeBlader.ownerEmail && (
-                    <p className="text-[10px] text-emerald-400 mt-1 font-bold">Vinculado a: {activeBlader.ownerEmail}</p>
-                  )}
-                </div>
-                {canEditProfile && (
-                  <button type="button" onClick={() => avatarInputRef.current?.click()} className="relative z-10 w-full py-2.5 rounded-xl bg-[#07080b]/90 border border-white/10 text-xs font-bold text-white inline-flex items-center justify-center gap-2"><Upload className="w-3.5 h-3.5" /> Cambiar Foto de Perfil</button>
-                )}
+                <div className="relative z-10"><h2 className="text-xl font-black text-white">{activeBlader.name}</h2><p className="text-xs text-zinc-400">{activeBlader.combo}</p></div>
+                <button type="button" onClick={() => avatarInputRef.current?.click()} className="relative z-10 w-full py-2.5 rounded-xl bg-[#07080b]/90 border border-white/10 text-xs font-bold text-white inline-flex items-center justify-center gap-2"><Upload className="w-3.5 h-3.5" /> Cambiar Foto de Perfil</button>
                 <div className="relative z-10 w-full pt-2 space-y-1.5 text-left">
                   <label className="text-[10px] font-black uppercase text-zinc-400">Poder de Lanzamiento</label>
                   <div className="flex gap-2">
-                    <input type="number" disabled={!canEditProfile} value={editPowerVal} onChange={(e) => setEditPowerVal(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-[#07080b]/90 border border-white/10 text-xs text-white disabled:opacity-50" />
-                    {canEditProfile && (
-                      <button type="button" onClick={() => handleSaveBladerPower(activeBlader.id)} className={`px-4 py-2 rounded-xl text-xs font-black ${theme.primaryBtn}`}>Guardar</button>
-                    )}
+                    <input type="number" value={editPowerVal} onChange={(e) => setEditPowerVal(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-[#07080b]/90 border border-white/10 text-xs text-white" />
+                    <button type="button" onClick={() => handleSaveBladerPower(activeBlader.id)} className={`px-4 py-2 rounded-xl text-xs font-black ${theme.primaryBtn}`}>Guardar</button>
                   </div>
                 </div>
               </div>
@@ -2768,9 +2856,9 @@ export default function BeybladeXLeagueManager() {
                       <p className="text-[10px] font-black uppercase text-zinc-400">COMBO #{idx + 1}</p>
                       <BeybladePartPreview bladeName={slot.blade} ratchetName={slot.ratchet} bitName={slot.bit} />
                       <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                        <input type="text" disabled={!canEditProfile} value={slot.blade} onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'blade', e.target.value)} placeholder="Blade" className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white disabled:opacity-50" />
-                        <input type="text" disabled={!canEditProfile} value={slot.ratchet} onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'ratchet', e.target.value)} placeholder="Ratchet" className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white disabled:opacity-50" />
-                        <input type="text" disabled={!canEditProfile} value={slot.bit} onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'bit', e.target.value)} placeholder="Bit" className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white disabled:opacity-50" />
+                        <input type="text" value={slot.blade} onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'blade', e.target.value)} placeholder="Blade" className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white" />
+                        <input type="text" value={slot.ratchet} onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'ratchet', e.target.value)} placeholder="Ratchet" className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white" />
+                        <input type="text" value={slot.bit} onChange={(e) => handleUpdateDeckSlot(activeBlader.id, idx, 'bit', e.target.value)} placeholder="Bit" className="px-2 py-1.5 rounded-lg bg-[#0b0d12] border border-white/10 text-white" />
                       </div>
                     </div>
                   ))}
@@ -3026,8 +3114,6 @@ export default function BeybladeXLeagueManager() {
                         <th onClick={() => handleSort('burst')} className="py-2.5 px-2.5 text-center cursor-pointer text-red-400">BURST <SortIcon col="burst" /></th>
                         <th onClick={() => handleSort('xtreme')} className="py-2.5 px-2.5 text-center cursor-pointer text-purple-400">XTREME <SortIcon col="xtreme" /></th>
                         <th onClick={() => handleSort('xzero')} className="py-2.5 px-2.5 text-center cursor-pointer text-fuchsia-400">X.ZERO <SortIcon col="xzero" /></th>
-                        <th onClick={() => handleSort('auto')} className="py-2.5 px-2.5 text-center cursor-pointer text-zinc-300">AUTO <SortIcon col="auto" /></th>
-                        <th onClick={() => handleSort('fouls')} className="py-2.5 px-2.5 text-center cursor-pointer text-rose-400">FALTAS <SortIcon col="fouls" /></th>
                         <th onClick={() => handleSort('totalPts')} className="py-2.5 px-2.5 text-center cursor-pointer text-white">TOTAL <SortIcon col="totalPts" /></th>
                       </tr>
                     </thead>
@@ -3035,27 +3121,7 @@ export default function BeybladeXLeagueManager() {
                       {rankingRows.map((p, idx) => (
                         <tr key={p.id}>
                           <td className="py-2.5 px-2.5 font-black text-zinc-400">{idx + 1}</td>
-                          <td className="py-2.5 px-3 font-black text-white">
-                            {isAdmin ? (
-                              <button
-                                type="button"
-                                onClick={() => setAdminRankingModalPlayerId(p.id)}
-                                className="inline-flex items-center gap-1.5 hover:underline text-left"
-                              >
-                                <span>{p.name}</span>
-                                {(p.crowns?.gold || 0) > 0 && <span className="text-[10px] font-black text-amber-400">👑{p.crowns.gold}</span>}
-                                {(p.crowns?.silver || 0) > 0 && <span className="text-[10px] font-black text-zinc-300">👑{p.crowns.silver}</span>}
-                                {(p.crowns?.bronze || 0) > 0 && <span className="text-[10px] font-black text-orange-400">👑{p.crowns.bronze}</span>}
-                              </button>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5">
-                                <span>{p.name}</span>
-                                {(p.crowns?.gold || 0) > 0 && <span className="text-[10px] font-black text-amber-400">👑{p.crowns.gold}</span>}
-                                {(p.crowns?.silver || 0) > 0 && <span className="text-[10px] font-black text-zinc-300">👑{p.crowns.silver}</span>}
-                                {(p.crowns?.bronze || 0) > 0 && <span className="text-[10px] font-black text-orange-400">👑{p.crowns.bronze}</span>}
-                              </span>
-                            )}
-                          </td>
+                          <td className="py-2.5 px-3 font-black text-white">{p.name}</td>
                           <td className="py-2.5 px-2.5 text-center font-black text-amber-400">{p.elo}</td>
                           <td className="py-2.5 px-2.5 text-center text-zinc-300">{p.wins}-{p.losses}</td>
                           <td className="py-2.5 px-2.5 text-center font-bold text-emerald-400">{p.winPct}%</td>
@@ -3065,8 +3131,6 @@ export default function BeybladeXLeagueManager() {
                           <td className="py-2.5 px-2.5 text-center text-red-400">{p.burst}</td>
                           <td className="py-2.5 px-2.5 text-center text-purple-400">{p.xtreme}</td>
                           <td className="py-2.5 px-2.5 text-center text-fuchsia-400">{p.xzero}</td>
-                          <td className="py-2.5 px-2.5 text-center text-zinc-300">{p.auto || 0}</td>
-                          <td className="py-2.5 px-2.5 text-center font-bold text-rose-400">{p.fouls || 0}</td>
                           <td className="py-2.5 px-2.5 text-center font-black text-white">{p.totalPts}</td>
                         </tr>
                       ))}
@@ -3087,11 +3151,6 @@ export default function BeybladeXLeagueManager() {
                           <th onClick={() => handleBeySort('playerName')} className="py-2.5 px-3 cursor-pointer">BLADER <BeySortIcon col="playerName" /></th>
                           <th onClick={() => handleBeySort('wins')} className="py-2.5 px-2.5 text-center cursor-pointer text-emerald-400">V <BeySortIcon col="wins" /></th>
                           <th onClick={() => handleBeySort('losses')} className="py-2.5 px-2.5 text-center cursor-pointer text-rose-400">D <BeySortIcon col="losses" /></th>
-                          <th onClick={() => handleBeySort('spin')} className="py-2.5 px-2.5 text-center cursor-pointer text-blue-400">SPIN <BeySortIcon col="spin" /></th>
-                          <th onClick={() => handleBeySort('over')} className="py-2.5 px-2.5 text-center cursor-pointer text-amber-400">OVER <BeySortIcon col="over" /></th>
-                          <th onClick={() => handleBeySort('burst')} className="py-2.5 px-2.5 text-center cursor-pointer text-red-400">BURST <BeySortIcon col="burst" /></th>
-                          <th onClick={() => handleBeySort('xtreme')} className="py-2.5 px-2.5 text-center cursor-pointer text-purple-400">XTREME <BeySortIcon col="xtreme" /></th>
-                          <th onClick={() => handleBeySort('xzero')} className="py-2.5 px-2.5 text-center cursor-pointer text-fuchsia-400">X.ZERO <BeySortIcon col="xzero" /></th>
                           <th onClick={() => handleBeySort('totalPts')} className="py-2.5 px-2.5 text-center cursor-pointer text-white">TOTAL <BeySortIcon col="totalPts" /></th>
                         </tr>
                       </thead>
@@ -3103,11 +3162,6 @@ export default function BeybladeXLeagueManager() {
                             <td className="py-2.5 px-3 text-zinc-300">{row.playerName}</td>
                             <td className="py-2.5 px-2.5 text-center text-emerald-400">{row.wins}</td>
                             <td className="py-2.5 px-2.5 text-center text-rose-400">{row.losses}</td>
-                            <td className="py-2.5 px-2.5 text-center text-blue-400">{row.spin}</td>
-                            <td className="py-2.5 px-2.5 text-center text-amber-400">{row.over}</td>
-                            <td className="py-2.5 px-2.5 text-center text-red-400">{row.burst}</td>
-                            <td className="py-2.5 px-2.5 text-center text-purple-400">{row.xtreme}</td>
-                            <td className="py-2.5 px-2.5 text-center text-fuchsia-400">{row.xzero}</td>
                             <td className="py-2.5 px-2.5 text-center font-black text-white">{row.totalPts}</td>
                           </tr>
                         ))}
@@ -3389,74 +3443,6 @@ export default function BeybladeXLeagueManager() {
           </div>
         </div>
       )}
-
-      {/* MODAL ADMIN RANKING: AGREGAR CORONAS O ELIMINAR HISTORIAL */}
-      {adminRankingModalPlayerId && isAdmin && playersMap[adminRankingModalPlayerId] && (() => {
-        const target = playersMap[adminRankingModalPlayerId];
-        const crowns = target.crowns || { gold: 0, silver: 0, bronze: 0 };
-        return (
-          <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className={`w-full max-w-sm rounded-3xl border p-5 space-y-4 ${theme.cardBg}`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-black uppercase text-white flex items-center gap-2">
-                    <Shield className={`w-4 h-4 ${theme.accentText}`} /> Gestionar en Ranking
-                  </h3>
-                  <p className="text-xs font-bold text-zinc-400 mt-0.5">{target.name}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAdminRankingModalPlayerId(null)}
-                  className="px-2.5 py-1 rounded-lg bg-[#07080b] border border-white/10 text-[11px] font-bold text-zinc-400"
-                >
-                  Cerrar
-                </button>
-              </div>
-
-              <div className="space-y-2 pt-1">
-                <p className="text-[10px] font-black uppercase text-zinc-400">Agregar Corona</p>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleAddBladerCrown(target.id, 'gold')}
-                    className="py-2.5 px-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-black flex flex-col items-center gap-1 hover:bg-amber-500/25"
-                  >
-                    <Crown className="w-4 h-4 text-amber-400" />
-                    <span>1° Oro ({crowns.gold || 0})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddBladerCrown(target.id, 'silver')}
-                    className="py-2.5 px-2 rounded-xl bg-zinc-300/10 border border-zinc-300/40 text-zinc-200 text-[11px] font-black flex flex-col items-center gap-1 hover:bg-zinc-300/20"
-                  >
-                    <Crown className="w-4 h-4 text-zinc-300" />
-                    <span>2° Plata ({crowns.silver || 0})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddBladerCrown(target.id, 'bronze')}
-                    className="py-2.5 px-2 rounded-xl bg-orange-500/15 border border-orange-400/40 text-orange-300 text-[11px] font-black flex flex-col items-center gap-1 hover:bg-orange-500/25"
-                  >
-                    <Crown className="w-4 h-4 text-orange-400" />
-                    <span>3° Bronce ({crowns.bronze || 0})</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-white/[0.08] space-y-2">
-                <p className="text-[10px] font-black uppercase text-rose-400">Zona de Riesgo</p>
-                <button
-                  type="button"
-                  onClick={() => handleResetBladerHistory(target.id)}
-                  className="w-full py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-black text-rose-400 inline-flex items-center justify-center gap-1.5 hover:bg-rose-500/25"
-                >
-                  <Trash2 className="w-4 h-4" /> Eliminar Historial (Dejar perfil intacto)
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {/* BARRA DE NAVEGACIÓN INFERIOR */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#07080c]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-6">
