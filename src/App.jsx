@@ -777,6 +777,63 @@ export default function BeybladeXLeagueManager() {
   const [sortConfig, setSortConfig] = useState({ key: 'elo', dir: 'desc' });
   const [rankingView, setRankingView] = useState('bladers');
   const [beySortConfig, setBeySortConfig] = useState({ key: 'totalPts', dir: 'desc' });
+  const [rankingActionModal, setRankingActionModal] = useState(null);
+  const longPressTimerRef = useRef(null);
+
+  const startRankingLongPress = (payload) => {
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = setTimeout(() => {
+      setRankingActionModal(payload);
+    }, 2000);
+  };
+
+  const cancelRankingLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleResetBladerRanking = (playerId) => {
+    const target = playersMap[playerId];
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.id === playerId
+          ? {
+              ...p,
+              elo: 1000,
+              wins: 0,
+              losses: 0,
+              pf: 0,
+              pc: 0,
+              fouls: 0,
+              spin: 0,
+              over: 0,
+              burst: 0,
+              xtreme: 0,
+              xzero: 0,
+              auto: 0,
+              beyStats: {},
+            }
+          : p
+      )
+    );
+    setRankingActionModal(null);
+    showToast(`Historial de ranking borrado para ${target?.name || 'el blader'}.`);
+  };
+
+  const handleResetSingleBeyRanking = (playerId, beyLabel) => {
+    setPlayers((prev) =>
+      prev.map((p) => {
+        if (p.id !== playerId) return p;
+        const nextBeyStats = { ...(p.beyStats || {}) };
+        delete nextBeyStats[beyLabel];
+        return { ...p, beyStats: nextBeyStats };
+      })
+    );
+    setRankingActionModal(null);
+    showToast(`Historial borrado para ${beyLabel}.`);
+  };
 
   // Torneos
   const [tournamentName, setTournamentName] = useState('Copa Gama Delta');
@@ -2708,8 +2765,6 @@ export default function BeybladeXLeagueManager() {
               <select value={tournamentFormat} onChange={(e) => setTournamentFormat(e.target.value)} disabled={!isJudgeOrAdmin} className="w-full px-3 py-2.5 rounded-xl bg-[#07080b] border border-white/10 text-xs text-white disabled:opacity-50">
                 <option value="two-stage">Dos Fases (Grupos + Top 8 → Semifinales → Final Bo3)</option>
                 <option value="round-robin">Round Robin (+ Final Bo3 Top 2)</option>
-                <option value="ko">Eliminación Directa</option>
-                <option value="double-elim">Doble Eliminación (2 vidas · Bo3)</option>
                 <option value="swiss">Formato Suizo (Rondas + Corte Top 4 / Top 8 Bo3)</option>
               </select>
               <div className="space-y-2">
@@ -3130,7 +3185,18 @@ export default function BeybladeXLeagueManager() {
                       {rankingRows.map((p, idx) => (
                         <tr key={p.id}>
                           <td className="py-2.5 px-2.5 font-black text-zinc-400">{idx + 1}</td>
-                          <td className="py-2.5 px-3 font-black text-white">{p.name}</td>
+                          <td
+                            className="py-2.5 px-3 font-black text-white select-none cursor-pointer"
+                            title="Mantén presionado 2s para opciones"
+                            onMouseDown={() => startRankingLongPress({ type: 'blader', playerId: p.id, name: p.name })}
+                            onMouseUp={cancelRankingLongPress}
+                            onMouseLeave={cancelRankingLongPress}
+                            onTouchStart={() => startRankingLongPress({ type: 'blader', playerId: p.id, name: p.name })}
+                            onTouchEnd={cancelRankingLongPress}
+                            onTouchCancel={cancelRankingLongPress}
+                          >
+                            {p.name}
+                          </td>
                           <td className="py-2.5 px-2.5 text-center font-black text-amber-400">{p.elo}</td>
                           <td className="py-2.5 px-2.5 text-center text-zinc-300">{p.wins}-{p.losses}</td>
                           <td className="py-2.5 px-2.5 text-center font-bold text-emerald-400">{p.winPct}%</td>
@@ -3174,8 +3240,30 @@ export default function BeybladeXLeagueManager() {
                         {beyRankingRows.map((row, idx) => (
                           <tr key={row.id}>
                             <td className="py-2.5 px-2.5 font-black text-zinc-400">{idx + 1}</td>
-                            <td className="py-2.5 px-3 font-black text-white">{row.beyLabel}</td>
-                            <td className="py-2.5 px-3 text-zinc-300">{row.playerName}</td>
+                            <td
+                              className="py-2.5 px-3 font-black text-white select-none cursor-pointer"
+                              title="Mantén presionado 2s para opciones"
+                              onMouseDown={() => startRankingLongPress({ type: 'bey', playerId: row.playerId, beyLabel: row.beyLabel, name: row.playerName })}
+                              onMouseUp={cancelRankingLongPress}
+                              onMouseLeave={cancelRankingLongPress}
+                              onTouchStart={() => startRankingLongPress({ type: 'bey', playerId: row.playerId, beyLabel: row.beyLabel, name: row.playerName })}
+                              onTouchEnd={cancelRankingLongPress}
+                              onTouchCancel={cancelRankingLongPress}
+                            >
+                              {row.beyLabel}
+                            </td>
+                            <td
+                              className="py-2.5 px-3 text-zinc-300 select-none cursor-pointer"
+                              title="Mantén presionado 2s para opciones"
+                              onMouseDown={() => startRankingLongPress({ type: 'bey', playerId: row.playerId, beyLabel: row.beyLabel, name: row.playerName })}
+                              onMouseUp={cancelRankingLongPress}
+                              onMouseLeave={cancelRankingLongPress}
+                              onTouchStart={() => startRankingLongPress({ type: 'bey', playerId: row.playerId, beyLabel: row.beyLabel, name: row.playerName })}
+                              onTouchEnd={cancelRankingLongPress}
+                              onTouchCancel={cancelRankingLongPress}
+                            >
+                              {row.playerName}
+                            </td>
                             <td className="py-2.5 px-2.5 text-center text-emerald-400">{row.wins}</td>
                             <td className="py-2.5 px-2.5 text-center text-rose-400">{row.losses}</td>
                             <td className="py-2.5 px-2.5 text-center text-blue-400">{row.spin}</td>
@@ -3470,6 +3558,63 @@ export default function BeybladeXLeagueManager() {
             <div className="space-y-2">
               <button type="button" disabled={coinFlipState.spinning} onClick={handleTriggerCoinFlip} className="w-full py-2.5 rounded-xl bg-[#07080b] border border-white/15 text-xs font-black text-white uppercase">LANZAR DE NUEVO</button>
               <button type="button" onClick={() => setCoinFlipState(null)} className={`w-full py-2.5 rounded-xl text-xs font-black ${theme.primaryBtn}`}>Volver a la partida</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL OPCIONES RANKING (PULSACIÓN LARGA 2s) */}
+      {rankingActionModal && (
+        <div className="fixed inset-0 z-[75] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`w-full max-w-xs rounded-3xl border p-5 space-y-3 ${theme.cardBg}`}>
+            <div className="text-center space-y-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-zinc-400">
+                {rankingActionModal.type === 'blader' ? 'Opciones de Blader' : 'Opciones de Beyblade'}
+              </p>
+              <h3 className="text-base font-black text-white truncate">
+                {rankingActionModal.type === 'blader' ? rankingActionModal.name : rankingActionModal.beyLabel}
+              </h3>
+              {rankingActionModal.type === 'bey' && (
+                <p className="text-[11px] text-zinc-400">{rankingActionModal.name}</p>
+              )}
+            </div>
+            <div className="space-y-2 pt-1">
+              {rankingActionModal.type === 'bey' && (
+                <button
+                  type="button"
+                  onClick={() => handleResetSingleBeyRanking(rankingActionModal.playerId, rankingActionModal.beyLabel)}
+                  className="w-full py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-black text-rose-400 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Borrar historial de este Beyblade
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleResetBladerRanking(rankingActionModal.playerId)}
+                className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-black text-white inline-flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Borrar historial completo de ranking
+              </button>
+              {rankingActionModal.type === 'blader' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBladerId(rankingActionModal.playerId);
+                    setActiveTab('bladers');
+                    setRankingActionModal(null);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-[#07080b] border border-white/15 text-xs font-bold text-white"
+                >
+                  Ver Perfil del Blader
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setRankingActionModal(null)}
+                className="w-full py-2.5 rounded-xl bg-[#07080b] border border-white/10 text-xs font-bold text-zinc-400"
+              >
+                Cancelar
+              </button>
             </div>
           </div>
         </div>
